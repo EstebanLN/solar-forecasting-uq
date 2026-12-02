@@ -8,7 +8,7 @@ Methodology (rolling-origin evaluation):
      resolution (m=24 seasonal period is tractable; m=144 at native 10-min
      resolution is not). Missing hours are kept as NaN — the state-space
      Kalman filter handles them natively as missing observations.
-  2. Fit SARIMAX(2,1,2)(1,1,1)[24] ONCE on the raw hourly GHI training series —
+  2. Fit SARIMAX(2,1,2)(1,1,1)[24] ONCE on the hourly-sampled (instantaneous) GHI training series —
      no clear-sky normalisation or derived index. The model target is the same
      physical quantity (GHI, W/m²) that the persistence baseline and the
      deep-learning models predict.
@@ -32,10 +32,11 @@ Note on temporal resolution:
   and the persistence reference is recomputed on that same on-the-hour subset
   so RMSE/skill are computed on a like-for-like basis (these numbers are NOT
   directly comparable to the full-resolution persistence/DL metrics reported
-  elsewhere, which are computed over the full 10-min test manifest). A further
-  caveat: SARIMA is fit on (and therefore forecasts) HOURLY-MEAN GHI, while
-  the manifest target y is the instantaneous 10-min GHI at t_target; the
-  within-hour averaging slightly smooths the target SARIMA is scored against.
+  elsewhere, which are computed over the full 10-min test manifest). SARIMA is
+  fit on the 10-min GHI sampled at each full hour, the same instantaneous
+  quantity as the manifest target y. Until 2026-11-30 it used hourly MEANS
+  labelled at the start of the hour, which leaked up to 50 min of the future
+  into every forecast origin (runs kept in runs/sarima/_superseded_leaky_hourly_mean/).
 
 Order selection:
   SARIMA_ORDER / SARIMA_SEASONAL_ORDER below were re-selected for the raw
@@ -297,7 +298,12 @@ def main() -> None:
     # Kalman filter treats NaN as a missing observation, which keeps the index
     # regular so that .extend() advances exactly one hour per observation.
     # ------------------------------------------------------------------
-    ghi_hourly = ground["ghi"].resample("1h").mean()  # NaN where no data
+    # The 10-min GHI AT each full hour: causal (the value at t is known at origin t)
+    # and the very quantity the manifests score. resample("1h").mean() labelled the
+    # mean of [t, t+50 min] as t, so the filter saw the future (found 2026-11-30).
+    ghi = ground["ghi"]
+    ghi_hourly = ghi.reindex(pd.date_range(ghi.index.min().ceil("1h"), ghi.index.max(),
+                                           freq="1h"))   # NaN where no data
 
     # ------------------------------------------------------------------
     # Training period (union of train splits across all horizons)
