@@ -61,7 +61,6 @@ import argparse
 import json
 import sys
 import time
-import warnings
 from pathlib import Path
 
 import numpy as np
@@ -70,13 +69,10 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from solar_uq.baselines.sarima import (
+    SARIMA_ORDER, SARIMA_SEASONAL_ORDER, fit_train, hourly_on_the_hour, rolling_forecasts,
+)
 from solar_uq.metrics import metrics_from_arrays, skill_score, eval_persistence
-
-# ---------------------------------------------------------------------------
-# SARIMA order — (p,d,q)(P,D,Q)[m] — selected on raw hourly GHI, see docstring
-# ---------------------------------------------------------------------------
-SARIMA_ORDER          = (2, 1, 2)
-SARIMA_SEASONAL_ORDER = (1, 1, 1, 24)   # m=24 hours (daily seasonality)
 
 RUNS_DIR    = PROJECT_ROOT / "runs" / "sarima"
 GROUND_DIR  = PROJECT_ROOT / "data" / "ground_aligned"
@@ -95,97 +91,6 @@ def parse_args() -> argparse.Namespace:
                    help="Forecast horizon(s) in hours (space-separated, e.g. 1 3 6)")
     p.add_argument("--day_threshold", type=float, default=20.0)
     return p.parse_args()
-
-
-# ---------------------------------------------------------------------------
-# SARIMA fit (training window only — parameters are never re-estimated)
-# ---------------------------------------------------------------------------
-
-def fit_train(ghi_train: pd.Series):
-    """Fit SARIMAX on the raw hourly GHI training series. Returns the results
-    object whose parameter estimates are reused (fixed) for all rolling
-    forecasts."""
-    try:
-        from statsmodels.tsa.statespace.sarimax import SARIMAX
-    except ImportError:
-        raise ImportError("statsmodels is required: pip install statsmodels")
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = SARIMAX(
-            ghi_train,
-            order=SARIMA_ORDER,
-            seasonal_order=SARIMA_SEASONAL_ORDER,
-            enforce_stationarity=False,
-            enforce_invertibility=False,
-        )
-        result = model.fit(disp=False, maxiter=200)
-    return result
-
-
-# ---------------------------------------------------------------------------
-# Rolling-origin forecasting
-# ---------------------------------------------------------------------------
-
-def rolling_forecasts(
-    result_train,
-    ghi_hourly: pd.Series,
-    origins: pd.DatetimeIndex,
-    max_h: int,
-) -> dict[pd.Timestamp, pd.Series]:
-    """h-step-ahead forecasts from each origin, with parameters fixed at their
-    training estimates and the Kalman filter state advanced one hourly
-    observation at a time (statsmodels ``.extend()`` — no re-estimation).
-
-    Args:
-        result_train : fitted SARIMAXResults on the training slice.
-        ghi_hourly   : full regular hourly series (NaN = missing observation),
-                       covering train start through at least the last origin.
-        origins      : sorted on-the-hour forecast origins (test t_label values).
-                       The forecast issued at origin t uses observations up to
-                       and INCLUDING t, mirroring persistence/DL information.
-        max_h        : longest horizon needed, in hours.
-
-    Returns:
-        {origin: forecast Series of length max_h indexed t+1h … t+max_h,
-         clipped at 0}.
-    """
-    origins = pd.DatetimeIndex(origins).sort_values()
-    first_origin, last_origin = origins[0], origins[-1]
-    origin_set = set(origins)
-
-    train_end = result_train.model.data.dates[-1]
-
-    # Advance the filter through the gap (validation period etc.) in one call.
-    res = result_train
-    gap = ghi_hourly.loc[train_end + pd.Timedelta(hours=1): first_origin - pd.Timedelta(hours=1)]
-    if len(gap) > 0:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            res = res.extend(gap)
-
-    fc_by_origin: dict[pd.Timestamp, pd.Series] = {}
-    t0 = time.time()
-    hours = ghi_hourly.loc[first_origin:last_origin].index
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        for i, t in enumerate(hours):
-            # Extend state with the observation at t (NaN handled as missing).
-            res = res.extend(ghi_hourly.loc[[t]])
-            if t in origin_set:
-                fc = res.forecast(steps=max_h)
-                if not isinstance(fc.index, pd.DatetimeIndex):
-                    fc.index = pd.date_range(
-                        t + pd.Timedelta(hours=1), periods=max_h, freq="1h", tz=t.tz
-                    )
-                fc_by_origin[t] = fc.clip(lower=0.0)
-            if (i + 1) % 500 == 0:
-                print(f"    rolling: {i+1}/{len(hours)} hours "
-                      f"({len(fc_by_origin)} origins done, {time.time()-t0:.0f}s)",
-                      flush=True)
-
-    print(f"  Rolling forecasts: {len(fc_by_origin)} origins in {time.time()-t0:.0f}s")
-    return fc_by_origin
 
 
 # ---------------------------------------------------------------------------
@@ -301,9 +206,7 @@ def main() -> None:
     # The 10-min GHI AT each full hour: causal (the value at t is known at origin t)
     # and the very quantity the manifests score. resample("1h").mean() labelled the
     # mean of [t, t+50 min] as t, so the filter saw the future (found 2026-11-30).
-    ghi = ground["ghi"]
-    ghi_hourly = ghi.reindex(pd.date_range(ghi.index.min().ceil("1h"), ghi.index.max(),
-                                           freq="1h"))   # NaN where no data
+    ghi_hourly = hourly_on_the_hour(ground["ghi"])   # NaN where no data
 
     # ------------------------------------------------------------------
     # Training period (union of train splits across all horizons)

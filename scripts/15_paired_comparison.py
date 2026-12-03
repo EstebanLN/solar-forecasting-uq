@@ -28,7 +28,7 @@ difference survives other weather, not other training seeds.
 """
 from __future__ import annotations
 
-import argparse, importlib.util, json, sys, warnings
+import argparse, json, sys, warnings
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +36,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+from solar_uq.baselines import sarima as sarima_lib
 from solar_uq.metrics import metrics_from_arrays
 
 SEEDS = (1, 7, 42)
@@ -150,13 +151,11 @@ def predict(fams):
 
 
 def sarima():
-    spec = importlib.util.spec_from_file_location("sar", ROOT / "scripts/05_sarima_baseline.py")
-    sar = importlib.util.module_from_spec(spec); spec.loader.exec_module(sar)
     for site in ("elpaso", "uniandes"):
         g = pd.read_parquet(paths(site, 1)[2])["ghi"]
         series = {"leaky": g.resample("1h").mean(),
                   "causal": g.resample("1h", label="right", closed="right").mean(),
-                  "instant": g.reindex(pd.date_range(g.index.min().ceil("1h"), g.index.max(), freq="1h"))}
+                  "instant": sarima_lib.hourly_on_the_hour(g)}
         tr = [pd.to_datetime(pd.read_parquet(paths(site, h)[0] / "manifest_train.parquet")["t_label"], utc=True) for h in (1, 3, 6)]
         te = [pd.to_datetime(pd.read_parquet(paths(site, h)[0] / "manifest_test.parquet")["t_label"], utc=True) for h in (1, 3, 6)]
         t0, t1 = min(x.min() for x in tr).floor("1h"), max(x.max() for x in tr).floor("1h")
@@ -166,7 +165,7 @@ def sarima():
             if fn.exists():
                 continue
             s = s.asfreq("1h")
-            fc = sar.rolling_forecasts(sar.fit_train(s.loc[t0:t1].copy()), s, origins, 6)
+            fc = sarima_lib.rolling_forecasts(sarima_lib.fit_train(s.loc[t0:t1].copy()), s, origins, 6)
             fn.parent.mkdir(parents=True, exist_ok=True)
             pd.DataFrame({h: [float(fc[t].loc[t + pd.Timedelta(hours=h)]) for t in fc] for h in (1, 3, 6)},
                          index=pd.DatetimeIndex(list(fc))).rename(columns=str).to_parquet(fn)
