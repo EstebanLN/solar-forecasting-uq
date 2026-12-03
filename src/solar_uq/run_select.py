@@ -93,3 +93,63 @@ def best_members(runs_root: Path, site: str, horizon_hours: float) -> dict:
         if b:
             out[seed] = (b["best_params"], b["ckpt"])
     return out
+
+
+def find_optuna_best_params(
+    runs_root: Path,
+    site: str,
+    horizon_hours: float,
+    seed: int,
+) -> tuple[dict, str | None]:
+    """Scan runs_root for a summary.json matching (site, horizon_hours, seed).
+
+    Returns ``(optuna.best_params, best_ckpt_path)`` from the CANONICAL run for
+    the cell: the one with the lowest validation RMSE. ``best_ckpt_path`` is the
+    trained mean-network checkpoint used for warm-starting SGLD (None if the run
+    has no usable checkpoint). Raises FileNotFoundError if no matching run is
+    found.
+
+    This used to return the first match in sorted order. elpaso h6 has two runs
+    for seed 42 with different architectures, so that rule warm-started SGLD from
+    the worse one (val_rmse_day 260.2 against 250.3) while the deep ensemble used
+    the better one.
+    """
+    best = pick_best(scan_cell_runs(runs_root, site, horizon_hours, seed=seed),
+                     label=f"{site} h{horizon_hours:g}")
+    if best is not None:
+        print(f"  Optuna source: {best['name']}")
+        print(f"  best_params:   {best['best_params']}")
+        print(f"  checkpoint:    {best['ckpt']}")
+        return best["best_params"], best["ckpt"]
+    if not runs_root.exists():
+        raise FileNotFoundError(
+            f"Optuna runs directory not found: {runs_root}\n"
+            f"Run the corresponding Optuna script first."
+        )
+
+    for run_dir in sorted(runs_root.iterdir()):
+        sj = run_dir / "summary.json"
+        if not sj.exists():
+            continue
+        meta = json.loads(sj.read_text(encoding="utf-8"))
+        if (
+            meta.get("site") == site
+            and meta.get("temporal", {}).get("horizon_hours") == horizon_hours
+            and meta.get("seed") == seed
+        ):
+            bp = meta.get("optuna", {}).get("best_params")
+            if bp is None:
+                raise ValueError(f"summary.json in {run_dir} has no optuna.best_params")
+            ckpt = meta.get("best_model", {}).get("best_ckpt_path")
+            if ckpt is not None and not Path(ckpt).exists():
+                ckpt = None
+            print(f"  Optuna source: {run_dir.name}")
+            print(f"  best_params:   {bp}")
+            print(f"  checkpoint:    {ckpt if ckpt else '(none — warm-start unavailable)'}")
+            return bp, ckpt
+
+    raise FileNotFoundError(
+        f"No completed Optuna run found in {runs_root} "
+        f"for site={site}, horizon_hours={horizon_hours}, seed={seed}.\n"
+        f"Check that the run finished and has a summary.json."
+    )

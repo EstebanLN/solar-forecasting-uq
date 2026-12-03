@@ -31,7 +31,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 
@@ -51,9 +50,7 @@ from solar_uq.metrics import eval_persistence, metrics_from_arrays, skill_score
 from solar_uq.variance_net import gamma_params, aleatoric_variance, make_variance_model
 from solar_uq.run_select import best_members
 
-_spec = importlib.util.spec_from_file_location("_sgld_driver", PROJECT_ROOT / "scripts" / "08_sgld.py")
-_sgld = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(_sgld)
-build_model, ARCH_CFG = _sgld.build_model, _sgld.ARCH_CFG
+from solar_uq.zoo import SAT_ONLY_RUNS, build_model
 
 Z = {"80": 1.281552, "90": 1.644854, "95": 1.959964}
 
@@ -173,7 +170,7 @@ def sharpness(y, mu, sigma, day_mask, level="90"):
 
 def main():
     p = argparse.ArgumentParser(description="Combined aleatoric + epistemic predictive band")
-    p.add_argument("--arch", required=True, choices=list(ARCH_CFG))
+    p.add_argument("--arch", required=True, choices=list(SAT_ONLY_RUNS))
     p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
     p.add_argument("--patch", type=int, default=16)
@@ -184,7 +181,7 @@ def main():
     p.add_argument("--runs_root", default=None)
     args = p.parse_args()
 
-    cfg = ARCH_CFG[args.arch]
+    cfg = SAT_ONLY_RUNS[args.arch]
     horizon = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
     DEV = args.device
     OPTUNA_ROOT = PROJECT_ROOT / "runs" / cfg[args.optuna_version]
@@ -221,7 +218,7 @@ def main():
     models = []
     for s in seeds:
         bp, ck = members[s]
-        m = build_model(args.arch, bp, args.patch, L, DEV)
+        m = build_model(args.arch, bp, args.patch, L).to(DEV)
         st = torch.load(ck, map_location=DEV, weights_only=False)
         m.load_state_dict(st.get("model_state", st)); m.eval()
         models.append(m)
@@ -246,7 +243,7 @@ def main():
                   f"scripts/12_variance_net.py --site {args.site} --hours_ahead "
                   f"{args.hours_ahead} --seed {s}")
             continue
-        vm = make_variance_model(build_model(args.arch, bp, args.patch, L, DEV)).to(DEV)  # swapped head starts on CPU
+        vm = make_variance_model(build_model(args.arch, bp, args.patch, L).to(DEV)).to(DEV)  # swapped head starts on CPU
         st = torch.load(vck, map_location=DEV, weights_only=False)
         vm.load_state_dict(st.get("model_state", st)); vm.eval()
         sig_a_list.append(predict_sigma_a(vm, test_loader, normalizer, DEV))

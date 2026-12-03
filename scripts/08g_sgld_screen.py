@@ -23,7 +23,7 @@ Usage:
 """
 from __future__ import annotations
 
-import argparse, importlib.util, json, time
+import argparse, json, time
 from pathlib import Path
 
 import numpy as np, pandas as pd, torch, torch.nn as nn
@@ -37,15 +37,14 @@ from solar_uq.metrics import eval_persistence
 from solar_uq.sgld import SGLD
 from solar_uq.train import seed_everything, eval_model
 
-_spec = importlib.util.spec_from_file_location("_sgld", PROJECT_ROOT / "scripts" / "08_sgld.py")
-_m = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(_m)
-build_model, ARCH_CFG, find_optuna_best_params = _m.build_model, _m.ARCH_CFG, _m.find_optuna_best_params
+from solar_uq.run_select import find_optuna_best_params
+from solar_uq.zoo import SAT_ONLY_RUNS, build_model
 
 
 def run_one(arch, bp, ckpt, L, patch, dev, train_loader, val_loader, normalizer,
             lr, lr_final, prior, epochs, day_threshold, seed, lik_scale, clip):
     seed_everything(seed)
-    model = build_model(arch, bp, patch, L, dev)
+    model = build_model(arch, bp, patch, L).to(dev)
     st = torch.load(ckpt, map_location=dev, weights_only=True)
     model.load_state_dict(st.get("model_state", st))
     opt = SGLD(model.parameters(), lr=lr, weight_decay=prior,
@@ -67,7 +66,7 @@ def run_one(arch, bp, ckpt, L, patch, dev, train_loader, val_loader, normalizer,
 
 def main():
     p = argparse.ArgumentParser(description="Screen SGLD (prior, step) regimes")
-    p.add_argument("--arch", required=True, choices=list(ARCH_CFG))
+    p.add_argument("--arch", required=True, choices=list(SAT_ONLY_RUNS))
     p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
     p.add_argument("--seed", type=int, default=42)
@@ -95,7 +94,7 @@ def main():
     p.add_argument("--device", default=("cuda" if torch.cuda.is_available() else "cpu"))
     args = p.parse_args()
 
-    cfg = ARCH_CFG[args.arch]; dev = args.device
+    cfg = SAT_ONLY_RUNS[args.arch]; dev = args.device
     horizon = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
     SITE_DIR = PROJECT_ROOT / "data" / "datasets" / "manifest_v1" / args.site / f"h{args.hours_ahead}"
     PATCHES = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
@@ -125,7 +124,7 @@ def main():
                              num_workers=0, seed=args.seed, device=dev)
 
     # warm-start reference
-    m0 = build_model(args.arch, bp, args.patch, L, dev)
+    m0 = build_model(args.arch, bp, args.patch, L).to(dev)
     st = torch.load(ckpt, map_location=dev, weights_only=True)
     m0.load_state_dict(st.get("model_state", st))
     warm = float(eval_model(m0, val_loader, normalizer, args.day_threshold, dev)["rmse_day"])

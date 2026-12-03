@@ -31,7 +31,6 @@ Usage (from repo root):
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 
@@ -51,11 +50,7 @@ from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.train_sgld import _ensemble_metrics
 from solar_uq.run_select import best_members
 
-_spec = importlib.util.spec_from_file_location("_sgld_driver", PROJECT_ROOT / "scripts" / "08_sgld.py")
-_sgld = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_sgld)
-build_model = _sgld.build_model
-ARCH_CFG = _sgld.ARCH_CFG
+from solar_uq.zoo import SAT_ONLY_RUNS, build_model
 
 
 def dropout_of(best_params: dict) -> float:
@@ -120,7 +115,7 @@ def mc_predict(model, loader, normalizer, device, n_passes: int, seed: int):
 
 def main() -> None:
     p = argparse.ArgumentParser(description="MC Dropout epistemic UQ from one checkpoint")
-    p.add_argument("--arch", required=True, choices=list(ARCH_CFG))
+    p.add_argument("--arch", required=True, choices=list(SAT_ONLY_RUNS))
     p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
     p.add_argument("--seed", type=int, default=42)
@@ -135,7 +130,7 @@ def main() -> None:
                    help="list cells with their tuned dropout and exit")
     args = p.parse_args()
 
-    cfg = ARCH_CFG[args.arch]
+    cfg = SAT_ONLY_RUNS[args.arch]
     OPTUNA_ROOT = PROJECT_ROOT / "runs" / cfg[args.optuna_version]
 
     if args.list:
@@ -207,7 +202,7 @@ def main() -> None:
     test_ds = DS(test_man, PATCHES_ROOT, normalizer)
     test_loader = make_loader(test_ds, 64, shuffle=False, num_workers=0, seed=0, device=DEVICE)
 
-    model = build_model(args.arch, bp, args.patch, L, DEVICE)
+    model = build_model(args.arch, bp, args.patch, L).to(DEVICE)
     state = torch.load(ckpt, map_location=DEVICE, weights_only=False)
     model.load_state_dict(state["model_state"] if "model_state" in state else state)
     n_do = enable_mc_dropout(model)

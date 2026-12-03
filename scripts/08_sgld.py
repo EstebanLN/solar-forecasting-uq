@@ -50,44 +50,10 @@ from solar_uq.data import (
     read_history_steps_from_manifest,
 )
 from solar_uq.metrics import eval_persistence, skill_score
-from solar_uq.models.graphsage_lstm import (
-    GraphSAGE_LSTM,
-    build_edge_index_8n,
-    build_weighted_knn_edge_index,
-)
-from solar_uq.models.mlp import FlatMLP
-from solar_uq.models.resnet_lstm import ResNetLSTM
 from solar_uq.train import seed_everything, eval_model
 from solar_uq.train_sgld import train_sgld
-from solar_uq.run_select import scan_cell_runs, pick_best
-
-
-# ---------------------------------------------------------------------------
-# Architecture registry
-# ---------------------------------------------------------------------------
-
-# Maps --arch to: optuna run dirs (v1, v2) and sgld output dir.
-# MLP has only one optuna version; v2 falls back to the same directory.
-ARCH_CFG = {
-    "resnet": {
-        "v1":      "resnet_lstm_optuna",
-        "v2":      "resnet_lstm_optuna_v2",
-        "sgld":    "resnet_lstm_sgld",
-        "dataset": "patch",
-    },
-    "graphsage": {
-        "v1":      "graphsage_lstm_optuna",
-        "v2":      "graphsage_lstm_optuna_v2",
-        "sgld":    "graphsage_lstm_sgld",
-        "dataset": "graph",
-    },
-    "mlp": {
-        "v1":      "mlp_optuna",
-        "v2":      "mlp_optuna",        # MLP has no v2 — same directory
-        "sgld":    "mlp_sgld",
-        "dataset": "patch",
-    },
-}
+from solar_uq.run_select import find_optuna_best_params
+from solar_uq.zoo import SAT_ONLY_RUNS, build_model
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +65,7 @@ def parse_args() -> argparse.Namespace:
         description="SGLD posterior sampling — all architectures",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("--arch",            required=True, choices=list(ARCH_CFG))
+    p.add_argument("--arch",            required=True, choices=list(SAT_ONLY_RUNS))
     p.add_argument("--site",            default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead",     type=int, default=6, choices=[1, 3, 6])
     p.add_argument("--seed",            type=int, default=42)
@@ -188,133 +154,6 @@ def parse_args() -> argparse.Namespace:
 # Optuna run finder
 # ---------------------------------------------------------------------------
 
-def find_optuna_best_params(
-    runs_root: Path,
-    site: str,
-    horizon_hours: float,
-    seed: int,
-) -> tuple[dict, str | None]:
-    """Scan runs_root for a summary.json matching (site, horizon_hours, seed).
-
-    Returns ``(optuna.best_params, best_ckpt_path)`` from the CANONICAL run for
-    the cell: the one with the lowest validation RMSE. ``best_ckpt_path`` is the
-    trained mean-network checkpoint used for warm-starting SGLD (None if the run
-    has no usable checkpoint). Raises FileNotFoundError if no matching run is
-    found.
-
-    This used to return the first match in sorted order. elpaso h6 has two runs
-    for seed 42 with different architectures, so that rule warm-started SGLD from
-    the worse one (val_rmse_day 260.2 against 250.3) while the deep ensemble used
-    the better one.
-    """
-    best = pick_best(scan_cell_runs(runs_root, site, horizon_hours, seed=seed),
-                     label=f"{site} h{horizon_hours:g}")
-    if best is not None:
-        print(f"  Optuna source: {best['name']}")
-        print(f"  best_params:   {best['best_params']}")
-        print(f"  checkpoint:    {best['ckpt']}")
-        return best["best_params"], best["ckpt"]
-    if not runs_root.exists():
-        raise FileNotFoundError(
-            f"Optuna runs directory not found: {runs_root}\n"
-            f"Run the corresponding Optuna script first."
-        )
-
-    for run_dir in sorted(runs_root.iterdir()):
-        sj = run_dir / "summary.json"
-        if not sj.exists():
-            continue
-        meta = json.loads(sj.read_text(encoding="utf-8"))
-        if (
-            meta.get("site") == site
-            and meta.get("temporal", {}).get("horizon_hours") == horizon_hours
-            and meta.get("seed") == seed
-        ):
-            bp = meta.get("optuna", {}).get("best_params")
-            if bp is None:
-                raise ValueError(f"summary.json in {run_dir} has no optuna.best_params")
-            ckpt = meta.get("best_model", {}).get("best_ckpt_path")
-            if ckpt is not None and not Path(ckpt).exists():
-                ckpt = None
-            print(f"  Optuna source: {run_dir.name}")
-            print(f"  best_params:   {bp}")
-            print(f"  checkpoint:    {ckpt if ckpt else '(none — warm-start unavailable)'}")
-            return bp, ckpt
-
-    raise FileNotFoundError(
-        f"No completed Optuna run found in {runs_root} "
-        f"for site={site}, horizon_hours={horizon_hours}, seed={seed}.\n"
-        f"Check that the run finished and has a summary.json."
-    )
-
-
-# ---------------------------------------------------------------------------
-# Model factory
-# ---------------------------------------------------------------------------
-
-def build_model(
-    arch: str,
-    best_params: dict,
-    patch: int,
-    L: int,
-    device: str,
-) -> torch.nn.Module:
-    """Instantiate the correct model using Optuna best_params.
-
-    GraphSAGE: also builds the weighted k-NN graph and registers it as a buffer.
-    """
-    if arch == "resnet":
-        model = ResNetLSTM(
-            in_ch=16,
-            base=best_params["base"],
-            emb_dim=best_params["emb_dim"],
-            hidden_t=best_params["hidden_t"],
-            dropout=best_params.get("dropout", 0.0),
-            n_lstm_layers=best_params.get("n_lstm_layers", 1),
-        )
-
-    elif arch == "graphsage":
-        # best_params only contains "k_neighbors" for studies that actually
-        # tuned the weighted k-NN graph (the ablation, v2, introduced in the
-        # 2026-05-20 rewrite of 06_graphsage_lstm_optuna.py). Runs predating
-        # that ablation (v1, the fixed-graph baseline used in the paper's
-        # main results Table 2) were built with the fixed unweighted
-        # 8-neighbour grid (build_edge_index_8n) -- reconstructing them with
-        # a k-NN graph instead silently changes the topology (and, since the
-        # two graphs have different edge counts, makes the saved checkpoint
-        # fail to load with a size-mismatch error rather than a helpful one).
-        if "k_neighbors" in best_params:
-            edge_index, edge_weight = build_weighted_knn_edge_index(patch, best_params["k_neighbors"])
-        else:
-            edge_index, edge_weight = build_edge_index_8n(patch), None
-        model = GraphSAGE_LSTM(
-            in_dim=16,
-            hidden_g=best_params["hidden_g"],
-            n_sage_layers=best_params["n_sage_layers"],
-            hidden_t=best_params["hidden_t"],
-            n_lstm_layers=best_params.get("n_lstm_layers", 1),
-            dropout_head=best_params.get("dropout_head", 0.0),
-            input_bn=best_params.get("input_bn", False),
-            concat_agg=best_params.get("concat_agg", True),
-            edge_index=edge_index,
-            edge_weight=edge_weight,
-        )
-
-    elif arch == "mlp":
-        model = FlatMLP(
-            L=L,
-            C=16,
-            n_layers=best_params["n_layers"],
-            hidden_dim=best_params["hidden_dim"],
-            dropout=best_params.get("dropout", 0.0),
-        )
-
-    else:
-        raise ValueError(f"Unknown arch: {arch}")
-
-    return model.to(device)
-
-
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -322,7 +161,7 @@ def build_model(
 def main() -> None:
     args = parse_args()
 
-    cfg        = ARCH_CFG[args.arch]
+    cfg        = SAT_ONLY_RUNS[args.arch]
     DEVICE     = "cuda" if torch.cuda.is_available() else "cpu"
     FREQ_MIN   = 10  # fixed across all datasets
 
@@ -447,7 +286,7 @@ def main() -> None:
     # ------------------------------------------------------------------
     # Model instantiation (+ warm-start from the Optuna-trained checkpoint)
     # ------------------------------------------------------------------
-    model = build_model(args.arch, best_params, args.patch, L, DEVICE)
+    model = build_model(args.arch, best_params, args.patch, L).to(DEVICE)
     n_params = int(sum(p.numel() for p in model.parameters()))
     print(f"  Model params: {n_params:,}")
 

@@ -22,7 +22,6 @@ Usage (from project root):
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -46,13 +45,8 @@ from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.train_sgld import _ensemble_metrics
 from solar_uq.run_select import pick_best
 
-# Reuse build_model + ARCH_CFG from the (digit-named) SGLD driver, so the model
-# is instantiated exactly as it was for training/SGLD.
-_spec = importlib.util.spec_from_file_location("_sgld_driver", PROJECT_ROOT / "scripts" / "08_sgld.py")
-_sgld = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_sgld)
-build_model = _sgld.build_model
-ARCH_CFG = _sgld.ARCH_CFG
+# Same registry and model factory as training and SGLD.
+from solar_uq.zoo import SAT_ONLY_RUNS, build_model
 
 
 def find_seed_runs(runs_root: Path, site: str, horizon_hours: float) -> dict[int, tuple[dict, str]]:
@@ -101,7 +95,7 @@ def predict_test(model, loader, normalizer, device) -> tuple[np.ndarray, np.ndar
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Deep-ensemble epistemic UQ from seed checkpoints")
-    p.add_argument("--arch", required=True, choices=list(ARCH_CFG))
+    p.add_argument("--arch", required=True, choices=list(SAT_ONLY_RUNS))
     p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
     p.add_argument("--patch", type=int, default=16)
@@ -112,7 +106,7 @@ def main() -> None:
     p.add_argument("--runs_root", default=None, help="Override output dir (default runs/{arch}_deep_ensemble)")
     args = p.parse_args()
 
-    cfg = ARCH_CFG[args.arch]
+    cfg = SAT_ONLY_RUNS[args.arch]
     FREQ_MIN = 10
     horizon_hours = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
     DEVICE = args.device
@@ -160,7 +154,7 @@ def main() -> None:
     y_true: np.ndarray | None = None
     for seed in seeds:
         bp, ckpt = seed_runs[seed]
-        model = build_model(args.arch, bp, args.patch, L, DEVICE)
+        model = build_model(args.arch, bp, args.patch, L).to(DEVICE)
         state = torch.load(ckpt, map_location=DEVICE, weights_only=False)
         model.load_state_dict(state["model_state"] if "model_state" in state else state)
         yhat, yt = predict_test(model, test_loader, normalizer, DEVICE)

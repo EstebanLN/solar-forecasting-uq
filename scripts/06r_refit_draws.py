@@ -64,15 +64,11 @@ from solar_uq.data import (
 )
 from solar_uq.loaders import FusionPatchSeqDataset, FusionGraphSeqDataset
 from solar_uq.metrics import eval_persistence, skill_score
-from solar_uq.models.resnet_lstm import ResNetLSTM
-from solar_uq.models.fusion.fusion_resnet_lstm import FusionResNetLSTM
-from solar_uq.models.graphsage_lstm import GraphSAGE_LSTM, build_weighted_knn_edge_index
-from solar_uq.models.fusion.fusion_graphsage_lstm import FusionGraphSAGE_LSTM
 from solar_uq.train import seed_everything, train_one_model, eval_model
-from solar_uq.run_select import scan_cell_runs, pick_best
+from solar_uq.zoo import build_model as zoo_build_model
 
-# Mirrors the registry in 12_variance_net.py / 08_sgld.py. "arch" selects the
-# model and dataset; "fusion" selects the surface-fused variant.
+# Optuna run directory -> model. "arch" selects the model and dataset;
+# "fusion" selects the surface-fused variant.
 FAMILIES = {
     "resnet_lstm_optuna":       dict(arch="resnet",    fusion=False),
     "resnet_lstm_optuna_v2":    dict(arch="resnet",    fusion=False),
@@ -170,44 +166,18 @@ def source_runs(family: str) -> list[dict]:
 
 
 def build_model(arch: str, fusion: bool, bp: dict, d_tab: int, patch: int, device: str):
-    """Exactly the construction the Optuna scripts use for their own refit."""
-    if arch == "resnet":
-        if fusion:
-            m = FusionResNetLSTM(
-                in_ch=16, base=bp["base"], emb_dim=bp["emb_dim"], d_tab=d_tab,
-                tab_hidden=bp.get("tab_hidden", 64), hidden_t=bp["hidden_t"],
-                dropout=bp["dropout"], n_lstm_layers=bp.get("n_lstm_layers", 1),
-            )
-        else:
-            m = ResNetLSTM(
-                in_ch=16, base=bp["base"], emb_dim=bp["emb_dim"],
-                hidden_t=bp["hidden_t"], dropout=bp["dropout"],
-                n_lstm_layers=bp.get("n_lstm_layers", 1),
-            )
-        return m.to(device), None, None
-
+    """The model the Optuna scripts build for their own refit (via solar_uq.zoo)."""
     # graphsage: the v2 studies tune k_neighbors on a weighted k-NN graph. The
-    # v1 studies used a fixed 8-neighbour graph and store no k_neighbors, so
-    # refitting them would need build_edge_index_8n and a different model
-    # signature; refuse rather than silently refit a different architecture.
-    if "k_neighbors" not in bp:
+    # v1 studies used a fixed 8-neighbour graph and store no k_neighbors; refuse
+    # them rather than silently refit a different architecture.
+    if arch == "graphsage" and "k_neighbors" not in bp:
         raise SystemExit(
             "this run stores no k_neighbors, so it comes from the fixed-graph v1 "
             "study; refitting it here would change the graph construction. Refit "
             "only v2 cells with this script."
         )
-    edge_index, edge_weight = build_weighted_knn_edge_index(patch, bp["k_neighbors"])
-    common = dict(
-        in_dim=16, hidden_g=bp["hidden_g"], n_sage_layers=bp["n_sage_layers"],
-        hidden_t=bp["hidden_t"], n_lstm_layers=bp["n_lstm_layers"],
-        dropout_head=bp["dropout_head"], input_bn=bp["input_bn"],
-        concat_agg=bp["concat_agg"], edge_index=edge_index, edge_weight=edge_weight,
-    )
-    if fusion:
-        m = FusionGraphSAGE_LSTM(d_tab=d_tab, tab_hidden=bp.get("tab_hidden", 64), **common)
-    else:
-        m = GraphSAGE_LSTM(**common)
-    return m.to(device), edge_index, edge_weight
+    name = f"fusion_{arch}" if fusion else arch
+    return zoo_build_model(name, bp, patch, L=0, d_tab=d_tab).to(device)
 
 
 def refit_cell(args, cfg: dict, rec: dict) -> None:
@@ -281,7 +251,7 @@ def refit_cell(args, cfg: dict, rec: dict) -> None:
         # draw IS reproducible, and record the offset.
         rng_seed = seed + 1000 * draw
         seed_everything(rng_seed)
-        model, edge_index, _ = build_model(arch, fusion, bp, d_tab, args.patch, device)
+        model = build_model(arch, fusion, bp, d_tab, args.patch, device)
 
         out = train_one_model(
             model=model, train_loader=train_loader, val_loader=val_loader,

@@ -44,47 +44,15 @@ from solar_uq.data import (
     preload_patch_cache,
     read_history_steps_from_manifest,
 )
-from solar_uq.models.graphsage_lstm import (
-    GraphSAGE_LSTM,
-    build_edge_index_8n,
-    build_weighted_knn_edge_index,
-)
-from solar_uq.models.mlp import FlatMLP
-from solar_uq.models.resnet_lstm import ResNetLSTM
 from solar_uq.train import seed_everything
 from solar_uq.variance_net import gamma_nll_loss, gamma_params, aleatoric_variance, make_variance_model
 from solar_uq.run_select import scan_cell_runs, pick_best
-
-
-# ---------------------------------------------------------------------------
-# Architecture registry (mirrors scripts/08_sgld.py)
-# ---------------------------------------------------------------------------
-
-ARCH_CFG = {
-    "resnet": {
-        "v1":      "resnet_lstm_optuna",
-        "v2":      "resnet_lstm_optuna_v2",
-        "out":     "resnet_lstm_variance",
-        "dataset": "patch",
-    },
-    "graphsage": {
-        "v1":      "graphsage_lstm_optuna",
-        "v2":      "graphsage_lstm_optuna_v2",
-        "out":     "graphsage_lstm_variance",
-        "dataset": "graph",
-    },
-    "mlp": {
-        "v1":      "mlp_optuna",
-        "v2":      "mlp_optuna",
-        "out":     "mlp_variance",
-        "dataset": "patch",
-    },
-}
+from solar_uq.zoo import SAT_ONLY_RUNS, build_model
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Aleatoric variance network training (Step 2, cooperative BNN-VE)")
-    p.add_argument("--arch",           required=True, choices=list(ARCH_CFG))
+    p.add_argument("--arch",           required=True, choices=list(SAT_ONLY_RUNS))
     p.add_argument("--site",           default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead",    type=int, default=6, choices=[1, 3, 6])
     p.add_argument("--seed",           type=int, default=42)
@@ -127,55 +95,6 @@ def find_optuna_run(runs_root: Path, site: str, horizon_hours: float, seed: int)
     )
 
 
-def build_model(arch: str, best_params: dict, patch: int, L: int, device: str) -> torch.nn.Module:
-    """Instantiate the correct model using Optuna best_params (mirrors 08_sgld.py)."""
-    if arch == "resnet":
-        model = ResNetLSTM(
-            in_ch=16,
-            base=best_params["base"],
-            emb_dim=best_params["emb_dim"],
-            hidden_t=best_params["hidden_t"],
-            dropout=best_params.get("dropout", 0.0),
-            n_lstm_layers=best_params.get("n_lstm_layers", 1),
-        )
-    elif arch == "graphsage":
-        # best_params only contains "k_neighbors" for studies that actually
-        # tuned the weighted k-NN graph (the ablation, v2). Runs predating
-        # that ablation (v1, the fixed-graph baseline used in the paper's
-        # main results Table 2) were built with the fixed unweighted
-        # 8-neighbour grid (build_edge_index_8n) — reconstructing them with
-        # a k-NN graph instead silently changes the topology and, if the
-        # edge counts happen to differ (as they do here), makes the saved
-        # checkpoint fail to load at all. Branch on whether k_neighbors is
-        # actually present rather than defaulting to k-NN.
-        if "k_neighbors" in best_params:
-            edge_index, edge_weight = build_weighted_knn_edge_index(patch, best_params["k_neighbors"])
-        else:
-            edge_index, edge_weight = build_edge_index_8n(patch), None
-        model = GraphSAGE_LSTM(
-            in_dim=16,
-            hidden_g=best_params["hidden_g"],
-            n_sage_layers=best_params["n_sage_layers"],
-            hidden_t=best_params["hidden_t"],
-            n_lstm_layers=best_params.get("n_lstm_layers", 1),
-            dropout_head=best_params.get("dropout_head", 0.0),
-            input_bn=best_params.get("input_bn", False),
-            concat_agg=best_params.get("concat_agg", True),
-            edge_index=edge_index,
-            edge_weight=edge_weight,
-        )
-    elif arch == "mlp":
-        model = FlatMLP(
-            L=L, C=16,
-            n_layers=best_params["n_layers"],
-            hidden_dim=best_params["hidden_dim"],
-            dropout=best_params.get("dropout", 0.0),
-        )
-    else:
-        raise ValueError(f"Unknown arch: {arch}")
-    return model.to(device)
-
-
 @torch.no_grad()
 def _epoch_val_nll(mean_model, variance_model, loader, normalizer, device) -> float:
     variance_model.eval()
@@ -195,7 +114,7 @@ def _epoch_val_nll(mean_model, variance_model, loader, normalizer, device) -> fl
 
 def main() -> None:
     args = parse_args()
-    cfg = ARCH_CFG[args.arch]
+    cfg = SAT_ONLY_RUNS[args.arch]
     DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
     FREQ_MIN = 10
     horizon_hours = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
@@ -207,7 +126,7 @@ def main() -> None:
     GROUND_DIR   = PROJECT_ROOT / "data" / "ground_aligned"
     PATCHES_ROOT = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
     OPTUNA_ROOT  = PROJECT_ROOT / "runs" / cfg[args.optuna_version]
-    OUT_ROOT     = Path(args.runs_root) if args.runs_root else PROJECT_ROOT / "runs" / cfg["out"]
+    OUT_ROOT     = Path(args.runs_root) if args.runs_root else PROJECT_ROOT / "runs" / cfg["variance"]
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
 
     SITE_DIR = DATASET_ROOT / args.site / f"h{args.hours_ahead}"
@@ -277,7 +196,7 @@ def main() -> None:
     test_loader  = make_loader(test_ds,  batch_size, shuffle=False, num_workers=0,               seed=args.seed, device=DEVICE)
 
     # Frozen mean network (Step 1, already trained) ------------------------
-    mean_model = build_model(args.arch, best_params, args.patch, L, DEVICE)
+    mean_model = build_model(args.arch, best_params, args.patch, L).to(DEVICE)
     state = torch.load(ckpt_path, map_location=DEVICE, weights_only=True)
     mean_model.load_state_dict(state["model_state"] if "model_state" in state else state)
     mean_model.eval()
@@ -285,7 +204,7 @@ def main() -> None:
         p.requires_grad_(False)
 
     # Fresh variance network (Step 2, this script) --------------------------
-    variance_model = make_variance_model(build_model(args.arch, best_params, args.patch, L, DEVICE))
+    variance_model = make_variance_model(build_model(args.arch, best_params, args.patch, L).to(DEVICE))
     variance_model = variance_model.to(DEVICE)  # the swapped-in head starts on CPU
 
     optimizer = torch.optim.Adam(variance_model.parameters(), lr=args.lr, weight_decay=args.weight_decay)

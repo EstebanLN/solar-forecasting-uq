@@ -39,6 +39,20 @@ ARCHS = {
     "fusion_graphsage": dict(runs="fusion_graphsage_lstm",    two_input=True),
 }
 
+# The satellite-only families as the older UQ tools (08_sgld, 08b, 08d, 08e, 08f, 08g,
+# 12) see them: two Optuna study versions (v1: fixed 8-neighbour graph; v2: tuned
+# k-NN graph; the MLP has only one), the directory each tool writes to, and which
+# dataset class feeds them. It used to be copied into 08_sgld.py and 12_variance_net.py.
+SAT_ONLY_RUNS = {
+    "resnet": dict(v1="resnet_lstm_optuna", v2="resnet_lstm_optuna_v2",
+                   sgld="resnet_lstm_sgld", variance="resnet_lstm_variance", dataset="patch"),
+    "graphsage": dict(v1="graphsage_lstm_optuna", v2="graphsage_lstm_optuna_v2",
+                      sgld="graphsage_lstm_sgld", variance="graphsage_lstm_variance",
+                      dataset="graph"),
+    "mlp": dict(v1="mlp_optuna", v2="mlp_optuna",
+                sgld="mlp_sgld", variance="mlp_variance", dataset="patch"),
+}
+
 
 def _val_key(s: dict) -> float:
     """Validation RMSE_day used for canonical selection (lowest wins)."""

@@ -53,23 +53,19 @@ from solar_uq.sgld import SGLD
 from solar_uq.train import seed_everything, eval_model
 from solar_uq.mcmc_diag import split_rhat, ess_bulk
 
-# reuse the architecture registry, Optuna finder and model factory
-from importlib import import_module
-_m = import_module("08_sgld")
-ARCH_CFG = _m.ARCH_CFG
-# Architectures the legacy registry cannot build (two-input fusion models and
-# ConvGraph) come from solar_uq.zoo. Those yield (input_a, input_b, y) batches.
-from solar_uq import zoo
-from solar_uq import lora
-ZOO_ONLY = [a for a in zoo.ARCHS if a not in ARCH_CFG]
-find_optuna_best_params = _m.find_optuna_best_params
-build_model = _m.build_model
+from solar_uq import lora, zoo
+from solar_uq.run_select import find_optuna_best_params
+from solar_uq.zoo import SAT_ONLY_RUNS
+# Architectures outside the satellite-only registry (two-input fusion models and
+# ConvGraph) find their runs through zoo.canonical_run and yield
+# (input_a, input_b, y) batches.
+ZOO_ONLY = [a for a in zoo.ARCHS if a not in SAT_ONLY_RUNS]
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Multi-chain SGLD + R-hat/ESS",
                                 formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--arch", required=True, choices=list(ARCH_CFG) + ZOO_ONLY)
+    p.add_argument("--arch", required=True, choices=list(SAT_ONLY_RUNS) + ZOO_ONLY)
     p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
     p.add_argument("--seed", type=int, default=42, help="Optuna source seed (warm-start checkpoint)")
@@ -147,11 +143,8 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
     if args.chain_data_order:
         train_loader.generator.manual_seed(args.seed * 1000 + 17 * (chain_idx + 1))
     two = getattr(args, "_two_input", False)
-    if args.arch in ZOO_ONLY:
-        model = zoo.build_model(args.arch, best_params, args.patch, L,
-                                getattr(args, "_d_tab", 0), args.k_neighbors).to(DEVICE)
-    else:
-        model = build_model(args.arch, best_params, args.patch, L, DEVICE)
+    model = zoo.build_model(args.arch, best_params, args.patch, L,
+                            getattr(args, "_d_tab", 0), args.k_neighbors).to(DEVICE)
     masks = None
     if args.ticket:
         # Pruned subnetwork: start from its trained weights and keep the removed
@@ -365,7 +358,7 @@ def main():
     args = parse_args()
     DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
     horizon_hours = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
-    cfg = ARCH_CFG.get(args.arch, {"v1": zoo.ARCHS.get(args.arch, {}).get("runs"),
+    cfg = SAT_ONLY_RUNS.get(args.arch, {"v1": zoo.ARCHS.get(args.arch, {}).get("runs"),
                                     "v2": zoo.ARCHS.get(args.arch, {}).get("runs"), "dataset": "zoo"})
 
     # ---- combine mode: no data/training, just load per-chain npz + diagnose ----
