@@ -182,3 +182,6 @@ runs/_*_descartados/
 
 # Frozen wheels for the Docker image (5.4 GB, kept locally and on the server)
 docker/wheelhouse/
+
+# Personal operations (sync between my machines, cron snapshot, job helpers, old queues)
+ops/

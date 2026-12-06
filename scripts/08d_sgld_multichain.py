@@ -11,7 +11,7 @@ the sampler is known correct; this script applies it to the predictive nets.
 Parallel chains (Daniel: 4 in parallel)
 ---------------------------------------
 Each chain is an independent process so the 4 run concurrently on one GPU
-(share ~16 GB; ~2.5 GB each). Orchestration is in scripts/run_sgld_multichain.sh:
+(share ~16 GB; ~2.5 GB each). Orchestration is in scripts/run_sgld_protocol.sh:
 it launches ``--chain_only {0..3} --run_dir DIR`` in parallel, waits, then runs
 ``--combine --run_dir DIR`` for the cross-chain R-hat/ESS. Running without
 ``--chain_only`` keeps the old single-process sequential behaviour.
