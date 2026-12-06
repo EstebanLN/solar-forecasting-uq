@@ -1,0 +1,49 @@
+{
+  "arch": "fusion_graphsage",
+  "site": "uniandes",
+  "seed": 42,
+  "optuna_version": "v2",
+  "n_chains_used": 4,
+  "temporal": {
+    "horizon_hours": 6.0,
+    "history_steps": 24,
+    "horizon_steps_H": 36
+  },
+  "protocol": {
+    "n_chains": 4,
+    "epochs": 2500,
+    "burn_in": 500,
+    "n_monitor": 64,
+    "val_every": 25,
+    "sgld_lr": 1e-08,
+    "sgld_lr_final": 1e-09,
+    "sgld_schedule": "poly",
+    "sgld_gamma": 0.55,
+    "warm_start_ckpt": "/srv/projects/Proyecto_e_ladino/runs/fusion_graphsage_lstm/uniandes_H36_L24_P16_seed42_20261114_102117/best_model.pt",
+    "parallel": true,
+    "chain_data_order": true
+  },
+  "ticket": null,
+  "lora": {
+    "rank": 8,
+    "n_last_linear": 2,
+    "alpha": 8
+  },
+  "diagnostics": {
+    "pred_rhat_max": 1.8848070880576322,
+    "pred_rhat_median": 1.3980852879389882,
+    "pred_ess_min": 4.391490903436119,
+    "pred_ess_median": 8.179225470981986,
+    "val_rmse_day_rhat": 1.4298288037717535,
+    "val_rmse_day_ess": 9.83064349986949,
+    "val_rmse_day_drift": 0.06788075310988972,
+    "persistence_val_rmse_day": 462.17602240706213,
+    "all_rhat_below_1p1": false
+  },
+  "chain_seconds": [
+    403988.2757680416,
+    403838.97198557854,
+    399724.10849261284,
+    398358.0647892952
+  ]
+}
