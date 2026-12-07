@@ -7,6 +7,7 @@ All tests use synthetic random tensors — no real data or GPU required.
 """
 from __future__ import annotations
 
+import json
 import numpy as np
 import pandas as pd
 import pytest
@@ -178,3 +179,28 @@ def test_fusion_dataset_shapes(tmp_path):
     assert y.shape        == (),            f"y shape={y.shape}"
     assert not torch.isnan(sat_seq).any()
     assert not torch.isnan(tab_seq).any()
+
+
+def test_filter_missing_patches_ignores_cache_of_other_root(tmp_path):
+    """A cache preloaded from one patch root must not decide presence for another.
+
+    Before the fix, any non-empty cache was consulted, so after preloading root A
+    every row of a manifest under root B looked missing and was dropped.
+    """
+    from solar_uq import data as D
+
+    t = pd.Timestamp("2023-01-01 10:00:00", tz="UTC")
+    for root in ("a", "b"):
+        f = D.patch_path_for_timestamp(t, tmp_path / root)
+        f.parent.mkdir(parents=True)
+        np.savez(f, patch=np.zeros((6, 16, 2, 2), dtype=np.float16))
+
+    D.preload_patch_cache(tmp_path / "a")
+    manifest = pd.DataFrame({"history_ts": [json.dumps([t.isoformat()])]})
+    try:
+        assert len(D.filter_missing_patches(manifest, tmp_path / "b")) == 1
+        assert len(D.filter_missing_patches(manifest, tmp_path / "a")) == 1
+    finally:
+        for k in [k for k in D._PATCH_CACHE if k.startswith(str(tmp_path))]:
+            del D._PATCH_CACHE[k]
+        D._PRELOADED_ROOTS.discard(str(tmp_path / "a"))

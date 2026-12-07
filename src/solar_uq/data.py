@@ -67,6 +67,9 @@ def _load_patch_npz_maincache(path_str: str) -> np.ndarray:
 # caller opts in, so scripts that never call preload_patch_cache() keep the
 # exact old per-process/main-only lru_cache behavior below.
 _PATCH_CACHE: dict[str, np.ndarray] = {}
+# Roots whose whole store is in _PATCH_CACHE. A miss in the cache only proves a
+# file is absent for these roots; any other root must be checked on disk.
+_PRELOADED_ROOTS: set[str] = set()
 
 
 def preload_patch_cache(patches_root: Path) -> None:
@@ -91,6 +94,7 @@ def preload_patch_cache(patches_root: Path) -> None:
             with np.load(p) as d:
                 _PATCH_CACHE[key] = d["patch"]
             n_loaded += 1
+    _PRELOADED_ROOTS.add(str(patches_root))
     print(f"[data] Preloaded {n_loaded} patch files from {patches_root} "
           f"({len(_PATCH_CACHE)} total cached).")
 
@@ -121,10 +125,12 @@ def filter_missing_patches(manifest: pd.DataFrame, patches_root: Path) -> pd.Dat
     """Drop manifest rows where any history_ts patch file is absent.
 
     Checks the in-memory cache (if preload_patch_cache() was called for this
-    root) instead of hitting the filesystem per row/timestamp.
+    root) instead of hitting the filesystem per row/timestamp. A cache filled
+    from a different root must not be consulted: every row would look missing
+    and be dropped.
     """
     patches_root = Path(patches_root)
-    use_cache = bool(_PATCH_CACHE)
+    use_cache = str(patches_root) in _PRELOADED_ROOTS
 
     def _all_present(row) -> bool:
         for ts_str in _parse_history_ts(row["history_ts"]):
