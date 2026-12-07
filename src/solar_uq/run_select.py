@@ -7,11 +7,11 @@ seed 42 has two, with hidden_t 256 (val_rmse_day 260.2) and hidden_t 128
 (250.3). Before this module each consumer broke the tie on its own, and in
 opposite directions:
 
-  12_variance_net.py, 08_sgld.py    return the FIRST match in sorted order
-  08b_deep_ensemble.py, 08f_...py   keep the LAST match in sorted order
+  scripts/uq/variance_net.py, scripts/uq/sgld.py    return the FIRST match in sorted order
+  scripts/uq/deep_ensemble.py, scripts/uq/combined_uq.py   keep the LAST match in sorted order
 
 So the variance network and SGLD warm-started from the WORSE model while the
-deep ensemble used the better one, and 08f then tried to load a variance net
+deep ensemble used the better one, and combined_uq then tried to load a variance net
 trained on a 256-wide model into a 128-wide one and died on every parameter.
 
 The rule here is the same criterion the search itself optimises: lowest

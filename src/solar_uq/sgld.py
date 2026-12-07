@@ -22,7 +22,7 @@ Design notes:
 - weight_decay encodes the Gaussian prior precision (σ² = 1/weight_decay).
   It is a SEPARATE hyperparameter from the Optuna-tuned Adam weight_decay:
   reusing Adam's value (~1e-6..1e-3) leaves the chain effectively unconfined
-  over 1000+ epochs and it diverges. Use scripts/08_sgld.py's
+  over 1000+ epochs and it diverges. Use scripts/uq/sgld.py's
   --sgld_prior_precision (default 100.0) instead — see that script's help
   text for the relaxation-timescale argument and the empirical verification.
 - n_train scaling: the CALLER must hand in the negative log-posterior, i.e.
@@ -34,7 +34,7 @@ Design notes:
   the target distribution. Feeding a mean-reduced MSE therefore samples a
   distribution whose likelihood term is under-weighted by a factor N (here
   ~5.5e4), which is close to the prior rather than the posterior -- the chain
-  then wanders, as observed. See scripts/08d_sgld_multichain.py.
+  then wanders, as observed. See scripts/uq/sgld_multichain.py.
 """
 from __future__ import annotations
 
@@ -47,14 +47,14 @@ class SGLD(torch.optim.Optimizer):
     Args:
         params:        model parameters (same interface as any torch Optimizer)
         lr:            SGLD step size ε. Calibrated on full-resolution data to
-                       1e-7 (see scripts/08_sgld.py --sgld_lr): each epoch is
+                       1e-7 (see scripts/uq/sgld.py --sgld_lr): each epoch is
                        ~3.4k steps, so the accumulated per-epoch Langevin noise
                        is far larger than a small-/subsampled-setup heuristic
                        (ε ≈ adam_lr*0.01 ≈ 1e-5) would suggest — 1e-5 diverges,
                        1e-7 samples a stable warm-started local posterior.
         weight_decay:  L2 prior precision (NOT the Optuna-tuned Adam
                        weight_decay — see module docstring; default in
-                       scripts/08_sgld.py is 100.0).
+                       scripts/uq/sgld.py is 100.0).
     """
 
     def __init__(self, params, lr: float = 1e-5, weight_decay: float = 0.0,

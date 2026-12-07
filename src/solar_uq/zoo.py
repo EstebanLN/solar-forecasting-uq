@@ -1,10 +1,11 @@
 """One registry for every architecture the uncertainty tools can run on.
 
-Why this exists: the UQ scripts (08_sgld, 08b, 08d, 08f, 12) each carried their
+Why this exists: the UQ scripts (uq/sgld, uq/deep_ensemble, uq/sgld_multichain,
+uq/combined_uq, uq/variance_net) each carried their
 own registry, and it knew only resnet, graphsage and mlp -- the satellite-only
 families. The models the project now reports are the FlatMLP, the fusion
 models and ConvGraph-LSTM, and none of the last two could be built by any UQ
-tool. New tools (13_swag.py) go through this module so that adding an
+tool. New tools (scripts/uq/swag.py) go through this module so that adding an
 architecture is one entry, not five edits.
 
 Two-input models (fusion: satellite + tabular; convgraph: centre + neighbours)
@@ -39,10 +40,12 @@ ARCHS = {
     "fusion_graphsage": dict(runs="fusion_graphsage_lstm",    two_input=True),
 }
 
-# The satellite-only families as the older UQ tools (08_sgld, 08b, 08d, 08e, 08f, 08g,
-# 12) see them: two Optuna study versions (v1: fixed 8-neighbour graph; v2: tuned
-# k-NN graph; the MLP has only one), the directory each tool writes to, and which
-# dataset class feeds them. It used to be copied into 08_sgld.py and 12_variance_net.py.
+# The satellite-only families as the older UQ tools in scripts/uq/ (sgld,
+# deep_ensemble, sgld_multichain, mc_dropout, combined_uq, sgld_step_screen,
+# variance_net) see them: two Optuna study versions (v1: fixed 8-neighbour
+# graph; v2: tuned k-NN graph; the MLP has only one), the directory each tool
+# writes to, and which dataset class feeds them. It used to be copied into
+# scripts/uq/sgld.py and scripts/uq/variance_net.py.
 SAT_ONLY_RUNS = {
     "resnet": dict(v1="resnet_lstm_optuna", v2="resnet_lstm_optuna_v2",
                    sgld="resnet_lstm_sgld", variance="resnet_lstm_variance", dataset="patch"),

@@ -7,10 +7,10 @@ experiment:
 sites:
   uniandes:
     id: "uniandes"
-    ground_path: "data_raw/Data_Uniandes_tierra.csv"
+    ground_path: "data/raw/ground/Data_Uniandes_tierra.csv"
   elpaso:
     id: "elpaso"
-    ground_path: "data_raw/Data_ElPaso_tierra.csv"
+    ground_path: "data/raw/ground/Data_ElPaso_tierra.csv"
 
 ground_schema:
   timestamp_col_candidates: ["timestamp", "datetime", "time", "fecha", "Fecha"]
@@ -18,7 +18,7 @@ ground_schema:
   ghi_lag1_candidates: ["ghi_lag1", "ghi_qc_lag1", "ghi_sg_definitive_lag1"]
 
 mcmipf:
-  root_dir: "data_processed/GOES_v2/MCMIPF"
+  root_dir: "data/goes16_mcmipf"
   file_glob: "{YYYY}/{MM}/{YYYYMMDD}_{HH}*MCMIPF*.npz"
   channels: "auto"
 
@@ -38,7 +38,7 @@ patch:
   size: 16         # pixels, must be even
   channels: 16     # GOES MCMIPF channels used
 
-# Splits are defined per-site in scripts/04_build_manifests.py (authoritative).
+# Splits are defined per-site in scripts/data/build_manifests.py (authoritative).
 
 output:
   manifest_dir: "data/datasets/manifest_v1"

@@ -41,18 +41,32 @@ preparation). See [`CITATION.cff`](CITATION.cff).
 
 ```
 .
-├── configs/          # Experiment configuration (paths, splits, patch size)
-├── data/             # Processed data: ground_aligned, datasets, patches — not in git
-├── data_raw/         # Raw ground-station CSVs — not in git
-├── data_processed/   # Raw GOES-16 NetCDF and processed satellite data — not in git
-├── notebooks/        # Data-preparation and exploratory notebooks
-├── results/          # Aggregated metrics (summary.md, summary.csv) and figures
-├── runs/             # Per-run summaries (summary.json); checkpoints not in git
-├── scripts/          # Numbered pipeline entrypoints (data → training → HPO → UQ → figures)
-├── src/solar_uq/     # Core Python package: datasets, models, training, metrics, UQ
-├── tests/            # Unit tests
-├── pyproject.toml    # Package build config (pip install -e .)
-└── requirements.txt  # Pinned dependencies
+├── configs/              # Experiment configuration (paths, splits, patch size)
+├── data/                 # All data, not in git
+│   ├── raw/ground/       #   ground-station CSVs as received
+│   ├── goes16_mcmipf/    #   GOES-16 MCMIPF patches (.npz by year/month)
+│   ├── ground_aligned/   #   cleaned 10-min UTC ground series (.parquet)
+│   ├── metadata/         #   site centre pixels on the GOES grid
+│   ├── neighbor_pool_v1/ #   256 candidate neighbour patches per site
+│   ├── patches_v1/       #   satellite patches extracted per site
+│   └── datasets/         #   manifests and graphs fed to the models
+├── docker/               # Reproducible image (Dockerfile, compose)
+├── notebooks/            # Data preparation and exploration (EDA, georeferencing, manifests)
+├── results/              # Aggregated metrics (summary.md/.csv, master.csv) and figures
+├── runs/                 # One directory per run (summary.json) and paired_comparison/; checkpoints not in git
+├── scripts/              # Entrypoints, one folder per pipeline stage
+│   ├── data/             #   build_neighbor_pool, convert_pool_to_npy, build_manifests
+│   ├── baselines/        #   sarima (causal rolling-origin), sarima_order_search
+│   ├── training/         #   train_resnet_lstm, train_graphsage_lstm (fixed-config baselines)
+│   ├── tuning/           #   tune_<model> (Optuna) and refit_draws (re-train the best config)
+│   ├── uq/               #   sgld, sgld_multichain, deep_ensemble, mc_dropout, swag,
+│   │                     #   variance_net, combined_uq, lottery_ticket, run_sgld_protocol.sh
+│   ├── analysis/         #   audit_runs, results_table, paired_comparison, figures
+│   └── check_gpu.py
+├── src/solar_uq/         # Core package: datasets, models, training, metrics, UQ, zoo
+├── tests/                # Unit tests
+├── pyproject.toml        # Package build config (pip install -e .)
+└── requirements.txt      # Pinned dependencies
 ```
 
 ---
@@ -77,40 +91,43 @@ pip install -e .                   # installs the solar_uq package
 
 Verify CUDA availability:
 ```bash
-.venv/bin/python scripts/gpu_check.py
+.venv/bin/python scripts/check_gpu.py
 ```
 
 ---
 
 ## Reproducing an experiment
 
-The `scripts/` directory is a numbered pipeline (data preparation → training/HPO →
-uncertainty → figures). Each training script runs an Optuna hyperparameter search
-for one `(site, horizon, seed)` combination and writes a run directory under `runs/`.
+`scripts/` is ordered by pipeline stage: `data/` → `baselines/` → `tuning/` →
+`uq/` → `analysis/`. Each `tuning/tune_<model>.py` runs an Optuna hyperparameter
+search for one `(site, horizon, seed)` combination and writes a run directory under
+`runs/`. Every entrypoint accepts `--help`.
 
 ```bash
 # GraphSAGE-LSTM at Uniandes, 1-hour horizon, seed 42
-.venv/bin/python scripts/06_graphsage_lstm_optuna.py \
+.venv/bin/python scripts/tuning/tune_graphsage_lstm.py \
   --site uniandes --hours_ahead 1 --seed 42 \
   --n_trials 75 --runs_root runs/graphsage_lstm_optuna_v2
 
 # Multisource fusion variant (satellite + surface features)
-.venv/bin/python scripts/06_resnet_lstm_optuna.py --fusion \
+.venv/bin/python scripts/tuning/tune_resnet_lstm.py --fusion \
   --site elpaso --hours_ahead 6 --seed 42 \
   --n_trials 75 --runs_root runs/fusion_resnet_lstm
 
 # ConvGraph-LSTM (satellite-only conv + graph-over-neighbours hybrid)
-.venv/bin/python scripts/06_convgraph_lstm_optuna.py \
+.venv/bin/python scripts/tuning/tune_convgraph_lstm.py \
   --site elpaso --hours_ahead 6 --seed 42 --n_trials 25 --num_workers 4
 
 # Uncertainty: deep ensemble + per-member variance network, then the combined band
-.venv/bin/python scripts/12_variance_net.py --arch resnet --site uniandes --hours_ahead 1 --seed 42 --optuna_version v2
-.venv/bin/python scripts/08f_combined_uq.py --arch resnet --site uniandes --hours_ahead 1 --optuna_version v2
+.venv/bin/python scripts/uq/variance_net.py --arch resnet --site uniandes --hours_ahead 1 --seed 42 --optuna_version v2
+.venv/bin/python scripts/uq/combined_uq.py --arch resnet --site uniandes --hours_ahead 1 --optuna_version v2
 ```
 
-Aggregate all completed runs into the results table, and run the tests:
+Aggregate all completed runs, compare models on the same test sample, and run the tests:
 ```bash
-.venv/bin/python scripts/09_results_table.py   # → results/summary.{md,csv}
+.venv/bin/python scripts/analysis/audit_runs.py         # checks runs before any table is built
+.venv/bin/python scripts/analysis/results_table.py      # → results/summary.{md,csv}
+.venv/bin/python scripts/analysis/paired_comparison.py --help   # block-bootstrap paired test
 .venv/bin/python -m pytest -q tests/
 ```
 

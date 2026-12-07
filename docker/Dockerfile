@@ -27,7 +27,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 # Ubuntu 24.04 ships Python 3.12.3, the same interpreter the experiments ran on.
-# procps (ps) is used by scripts/ram_guard.sh and the queue scripts.
+# procps (ps) is used by scripts/uq/ram_guard.sh and the queue scripts.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         python3.12 python3.12-venv ca-certificates git procps libgomp1 \

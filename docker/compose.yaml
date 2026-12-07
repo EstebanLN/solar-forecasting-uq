@@ -2,7 +2,7 @@
 #
 #   docker compose -f docker/compose.yaml run --rm solar python docker/smoke_test.py
 #   docker compose -f docker/compose.yaml run --rm solar \
-#       python scripts/06_resnet_lstm_optuna.py --site elpaso --hours_ahead 6 --seed 42 --fusion
+#       python scripts/tuning/tune_resnet_lstm.py --site elpaso --hours_ahead 6 --seed 42 --fusion
 #
 # mem_limit caps the container's RAM. Keep it well below the host's total on a shared
 # machine (AIA Blanco has 31 GB and other users).

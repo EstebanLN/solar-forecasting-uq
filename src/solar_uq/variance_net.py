@@ -69,14 +69,14 @@ def gamma_params(raw: torch.Tensor, eps: float = 1e-6) -> Tuple[torch.Tensor, to
 
     Exponential (log) parameterisation. Under exp, d lambda / d raw = lambda, so
     the NLL gradient with respect to raw stays O(1) whatever the scale of r;
-    callers also feed r in NORMALISED units (see scripts/12_variance_net.py),
+    callers also feed r in NORMALISED units (see scripts/uq/variance_net.py),
     which keeps both parameters near O(1) and the clamps below inactive. This is
     the standard, better-conditioned choice.
 
     Historical note, to avoid repeating a wrong diagnosis: the earlier softplus
     parameterisation was at one point blamed for the variance network returning a
     near-constant sigma_a on the real data (mean 302 W/m^2, std 12, corr 0.23
-    against |residual|). That was WRONG. scripts/12b_variance_net_validation.py
+    against |residual|). That was WRONG. scripts/uq/variance_net_validation.py
     fits a known heteroscedastic sigma(x) and shows softplus recovers it with
     corr 0.995 — Adam rescales per-parameter, so the small softplus gradient does
     not stall training. The real cause was the TRAINING BUDGET: the network

@@ -1,7 +1,7 @@
 """SARIMA reference forecaster: hourly series, one fit on train, rolling-origin forecasts.
 
-Used by scripts/05_sarima_baseline.py (the benchmark run) and
-scripts/15_paired_comparison.py (the same-sample paired comparison).
+Used by scripts/baselines/sarima.py (the benchmark run) and
+scripts/analysis/paired_comparison.py (the same-sample paired comparison).
 
 The order was selected on raw hourly GHI in notebooks/05b_sarima_order_selection.ipynb.
 Parameters are estimated ONCE on the training window and never re-estimated; the
