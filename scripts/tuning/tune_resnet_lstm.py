@@ -256,6 +256,8 @@ def main() -> None:
     # fifth unattended reboot since August.
     prefix     = "fusion_resnet_lstm" if args.fusion else "resnet_lstm"
     STUDY_NAME = f"{prefix}_{args.site}_h{args.hours_ahead}_s{args.seed}_P{args.patch}"
+    if args.debug:  # never resume (or pollute) the real study from a smoke run
+        STUDY_NAME += "_debug"
     storage_dir = PROJECT_ROOT / "runs" / "optuna_storage"
     storage_dir.mkdir(parents=True, exist_ok=True)
     storage_url = f"sqlite:///{storage_dir / (STUDY_NAME + '.db')}"

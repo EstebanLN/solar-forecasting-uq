@@ -518,7 +518,7 @@ def main() -> None:
     # after a reviewer asks.
     if not args.skip_audit:
         import subprocess
-        r = subprocess.run([sys.executable, str(PROJECT_ROOT / "scripts" / "scripts/analysis/audit_runs.py")],
+        r = subprocess.run([sys.executable, str(PROJECT_ROOT / "scripts" / "analysis" / "audit_runs.py")],
                            capture_output=True, text=True)
         if r.returncode != 0:
             print(r.stdout)

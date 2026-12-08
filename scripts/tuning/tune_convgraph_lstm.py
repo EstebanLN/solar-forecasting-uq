@@ -144,6 +144,8 @@ def main() -> None:
 
     # Persistent Optuna storage so an interrupted run resumes instead of restarting.
     STUDY = f"convgraph_lstm_{args.site}_h{args.hours_ahead}_s{args.seed}_P{args.patch}"
+    if args.debug:  # never resume (or pollute) the real study from a smoke run
+        STUDY += "_debug"
     storage_dir = PROJECT_ROOT / "runs" / "optuna_storage"; storage_dir.mkdir(parents=True, exist_ok=True)
     storage_url = f"sqlite:///{storage_dir / (STUDY + '.db')}"
     study = optuna.create_study(

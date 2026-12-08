@@ -301,7 +301,7 @@ def audit_figures() -> None:
         if f.is_file() and f.suffix.lower() in (".png", ".pdf", ".jpg", ".jpeg", ".eps"):
             on_disk.setdefault(f.stem, f)
     scripts_text = [sp.read_text(encoding="utf-8", errors="replace")
-                    for sp in sorted((PROJECT_ROOT / "scripts").glob("*.py"))]
+                    for sp in sorted((PROJECT_ROOT / "scripts").rglob("*.py"))]
     for tex in sorted(docs.rglob("*.tex")):
         parts = tex.relative_to(docs).parts
         if "background" in parts or "presentations" in parts:
@@ -323,8 +323,8 @@ def audit_figures() -> None:
 
 def audit_raw_selection() -> None:
     bad = []
-    for f in sorted((PROJECT_ROOT / "scripts").glob("*.py")):
-        if f.name == "scripts/analysis/audit_runs.py":
+    for f in sorted((PROJECT_ROOT / "scripts").rglob("*.py")):
+        if f.resolve() == Path(__file__).resolve():
             continue
         t = f.read_text(encoding="utf-8", errors="replace")
         if "best_ckpt_path" not in t:
