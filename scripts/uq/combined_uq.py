@@ -179,6 +179,8 @@ def main():
     p.add_argument("--day_threshold", type=float, default=20.0)
     p.add_argument("--variance_root", default=None)
     p.add_argument("--runs_root", default=None)
+    p.add_argument("--seeds", type=int, nargs="+", default=[1, 7, 42],
+                   help="ensemble members (default: the three seeds every reported number uses)")
     args = p.parse_args()
 
     cfg = SAT_ONLY_RUNS[args.arch]
@@ -194,6 +196,10 @@ def main():
 
     # Canonical member per seed: lowest validation RMSE, never sort order.
     members = best_members(OPTUNA_ROOT, args.site, horizon)
+    missing = sorted(set(args.seeds) - set(members))
+    if missing:
+        raise SystemExit(f"No canonical mean checkpoint for seeds {missing} in {OPTUNA_ROOT}")
+    members = {s: members[s] for s in args.seeds}
     if len(members) < 2:
         raise SystemExit(f"Need >=2 mean checkpoints, found {len(members)} in {OPTUNA_ROOT}")
     seeds = sorted(members)

@@ -261,7 +261,11 @@ def _persistence_rows(all_records: list[dict]) -> pd.DataFrame:
     grp = (
         df[df["pers_rmse_day"].notna()]
         .groupby(["site", "horizon_hours"])["pers_rmse_day"]
-        .mean()
+        # median, not mean: persistence does not depend on the model, but a few
+        # old runs were scored on an earlier test manifest (e.g. one pre-Optuna
+        # Uniandes 6h run: 460.1 against 470.9 for every other run) and a mean
+        # lets them shift the reference every skill is measured against.
+        .median()
         .reset_index()
     )
     rows = []

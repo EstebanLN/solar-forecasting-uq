@@ -91,7 +91,7 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 
 | Model | RMSE_day (W/m²) | Skill_day | Seeds |
 |---|---|---|---|
-| Persistence | 470.6 | 0.000 | — |
+| Persistence | 470.9 | 0.000 | — |
 | SARIMA | 238.7 | 0.492 | — |
 | ResNet+LSTM (baseline, pre-Optuna) | 294.1 ±19.2 | 0.370 ±0.050 | 3/3 ✓ |
 | GraphSAGE+LSTM (baseline, pre-Optuna) | 273.1 ±6.9 | 0.420 ±0.015 | 3/3 ✓ |
