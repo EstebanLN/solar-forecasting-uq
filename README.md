@@ -152,27 +152,26 @@ Aggregate all completed runs, compare models on the same test sample, and run th
 
 ## Key results (test set, skill vs. persistence)
 
-> **Status, 2026-11-10:** the table below predates the completion of the four-seed
-> ResNet-LSTM grid and the multi-draw retraining protocol and is being regenerated;
-> treat it as superseded. In particular a surface-only LSTM reaches 0.756 at El Paso
-> 6 h, above every satellite-only model.
+Daytime skill at 6 h, mean ± std over seeds {1, 7, 42}
+(`solar_uq.run_select.REPORT_SEEDS`). SARIMA is scored on on-the-hour origins only.
 
-| Model | Site | Horizon | skill_day |
-|-------|------|---------|-----------|
-| **Fusion ResNet-LSTM** (satellite + surface) | El Paso | 6 h | **0.739 ± 0.019** |
-| **ConvGraph-LSTM** (satellite-only hybrid) | El Paso | 6 h | 0.620 ± 0.001 |
-| GraphSAGE-LSTM (tuned k-NN) | El Paso | 6 h | 0.604 ± 0.007 |
-| ResNet-LSTM | El Paso | 6 h | 0.588 ± 0.030 |
-| GraphSAGE-LSTM (fixed graph) | Uniandes | 6 h | 0.417 ± 0.008 |
-| ResNet-LSTM | Uniandes | 1 h | 0.161 ± 0.014 |
+| Model | El Paso 6 h | Uniandes 6 h |
+|-------|-------------|--------------|
+| SARIMA (causal rolling origin) | 0.768 | 0.492 |
+| Surface-only LSTM | 0.750 ± 0.005 | 0.491 ± 0.017 |
+| Fusion GraphSAGE-LSTM (satellite + surface) | 0.748 ± 0.007 | 0.506 ± 0.001 |
+| Fusion ResNet-LSTM (satellite + surface) | 0.739 ± 0.013 | 0.497 ± 0.018 |
+| ConvGraph-LSTM (satellite only) | 0.619 ± 0.002 | 0.377 ± 0.020 |
+| GraphSAGE-LSTM (satellite only) | 0.583 ± 0.038 | 0.420 ± 0.008 |
+| ResNet-LSTM (satellite only) | 0.575 ± 0.035 | 0.370 ± 0.022 |
 
-Graph-based encoders are competitive with or better than convolutional ones at
-multi-hour horizons; absolute skill is markedly lower at the high-altitude mountain
-site. Adding surface features (multisource fusion) improves skill over the
-satellite-only encoders at every site and horizon, and the satellite-only
-ConvGraph-LSTM hybrid gives the highest satellite-only skill at El Paso but no
-gain at Uniandes — the value of wider spatial context is itself site-dependent.
-Full table: [`results/summary.md`](results/summary.md).
+Most of the skill comes from the surface measurements: a paired block-bootstrap
+test finds the satellite adding a small robust gain over the surface-only model
+only at short horizons (`runs/paired_comparison/`). Among satellite-only models,
+GraphSAGE and ResNet are indistinguishable at El Paso 3 h and 6 h, GraphSAGE leads at
+Uniandes 6 h, and ConvGraph helps only at El Paso. Absolute skill is markedly lower
+at the mountain site. Full tables for every horizon:
+[`results/summary.md`](results/summary.md).
 
 > `src/solar_uq/conformal.py` (split conformal prediction) is exploratory and outside
 > the manuscript scope.

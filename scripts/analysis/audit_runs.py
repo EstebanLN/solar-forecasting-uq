@@ -12,14 +12,14 @@ corresponds to a defect that actually occurred in this project:
             PHYSICAL units; mixing one in scales sigma_a wrong
   FOREIGN   a summary that records an absolute path from the other machine
   DANGLING  a recorded checkpoint that is not on this disk
-  STALE     a derived result superseded by one with more ensemble members
-  THIN      a derived result built on fewer members than are now on disk, which
+  STALE     a live ensemble of another size next to the reported one (M3)
+  THIN      a derived result built on fewer report seeds than are now on disk, which
             is how the deep ensembles ended up at M=2 for one cell and M=4 for
             the rest after the missing checkpoints were synced
   NESTED    a run directory inside another run directory, which rsync --relative
             produces when the source path carries a ./ marker, and which makes a
             run appear twice in any inventory
-  V2GAP     a family not yet complete in the v2 protocol for all four seeds at
+  V2GAP     a family not yet complete in the v2 protocol for all report seeds at
             both sites, which is the condition scripts/analysis/paper_figures.py's site-aware
             v1/v2 selection waits on before it can be removed
   FIGORPHAN a figure cited by a .tex that no script in scripts/ mentions, so the
@@ -42,7 +42,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
-from solar_uq.run_select import pick_best, scan_cell_runs  # noqa: E402
+from solar_uq.run_select import REPORT_SEEDS, pick_best, scan_cell_runs  # noqa: E402
 
 # Variance nets written before this date fit the residual in physical units.
 VNET_UNIT_CUTOFF = 20261021
@@ -173,7 +173,13 @@ def audit_foreign_and_members(canon: dict) -> None:
 
 
 def audit_stale_derived() -> None:
-    """A cell with both _M2 and _M4 keeps a result built on fewer members."""
+    """A cell that keeps a live ensemble of another size next to the reported one.
+
+    The reported ensemble has one member per report seed (M3). Any other live
+    _M<n> of the same cell, e.g. an M4 that also used seed 13, can be picked up
+    by mistake; archive it under a leading underscore, never delete it.
+    """
+    want = len(REPORT_SEEDS)
     for fam in ("resnet_deep_ensemble", "resnet_combined_uq"):
         root = PROJECT_ROOT / "runs" / fam
         if not root.exists():
@@ -181,15 +187,15 @@ def audit_stale_derived() -> None:
         groups = defaultdict(list)
         for d in sorted(root.iterdir()):
             mm = re.match(r"(.+)_M(\d+)$", d.name)
-            if mm:
+            if mm and not d.name.startswith("_"):
                 groups[mm.group(1)].append((int(mm.group(2)), d))
         for stem, members in sorted(groups.items()):
-            if len(members) > 1:
-                best = max(m[0] for m in members)
+            sizes = {n for n, _ in members}
+            if want in sizes and len(sizes) > 1:
                 for n, d in sorted(members):
-                    if n < best:
-                        add("STALE", f"{fam}/{d.name}: superseded by M{best}; delete it or a results "
-                                     f"table may report the thinner ensemble")
+                    if n != want:
+                        add("STALE", f"{fam}/{d.name}: M{n} next to the reported M{want}; archive it "
+                                     f"with a leading _ so no table picks it up")
 
 
 def audit_thin_derived(canon: dict) -> None:
@@ -217,7 +223,7 @@ def audit_thin_derived(canon: dict) -> None:
             hs = next((v for k, v in H_OF.items() if f"_{k}_" in d.name), None)
             if site is None or hs is None:
                 continue
-            have = avail.get((site, hs), set())
+            have = avail.get((site, hs), set()) & set(REPORT_SEEDS)
             missing = sorted(have - set(used))
             if missing:
                 add("THIN", f"{fam}/{d.name}: built on {len(used)} member(s) {sorted(used)} but "
@@ -226,7 +232,7 @@ def audit_thin_derived(canon: dict) -> None:
 
 V2_FAMILIES = ("resnet_lstm_optuna_v2", "graphsage_lstm_optuna_v2",
                "fusion_resnet_lstm", "fusion_graphsage_lstm")
-SEEDS = (1, 7, 13, 42)
+SEEDS = REPORT_SEEDS
 
 
 def audit_v2_coverage() -> None:
@@ -234,7 +240,7 @@ def audit_v2_coverage() -> None:
 
     scripts/analysis/paper_figures.py still selects Uniandes from the v1 study and El Paso from
     v2 (its src_by_site map). That asymmetry can only be removed once a family is
-    complete in v2 for both sites, all three horizons and all four seeds, so make
+    complete in v2 for both sites, all three horizons and all report seeds, so make
     the remaining gap explicit instead of relying on memory.
     """
     for fam in V2_FAMILIES:

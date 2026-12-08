@@ -38,8 +38,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from solar_uq.baselines import sarima as sarima_lib
 from solar_uq.metrics import metrics_from_arrays
-
-SEEDS = (1, 7, 42)
+from solar_uq.run_select import REPORT_SEEDS as SEEDS
 CELLS = [(s, h) for s in ("elpaso", "uniandes") for h in (1, 3, 6)]
 FAMS = {"surface": "surface_only", "fusion_resnet": "fusion_resnet_lstm",
         "fusion_graphsage": "fusion_graphsage_lstm", "resnet": "resnet_lstm_optuna_v2",

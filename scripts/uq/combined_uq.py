@@ -48,7 +48,7 @@ from solar_uq.data import (
 )
 from solar_uq.metrics import eval_persistence, metrics_from_arrays, skill_score
 from solar_uq.variance_net import gamma_params, aleatoric_variance, make_variance_model
-from solar_uq.run_select import best_members
+from solar_uq.run_select import REPORT_SEEDS, best_members
 
 from solar_uq.zoo import SAT_ONLY_RUNS, build_model
 
@@ -179,7 +179,7 @@ def main():
     p.add_argument("--day_threshold", type=float, default=20.0)
     p.add_argument("--variance_root", default=None)
     p.add_argument("--runs_root", default=None)
-    p.add_argument("--seeds", type=int, nargs="+", default=[1, 7, 42],
+    p.add_argument("--seeds", type=int, nargs="+", default=list(REPORT_SEEDS),
                    help="ensemble members (default: the three seeds every reported number uses)")
     args = p.parse_args()
 

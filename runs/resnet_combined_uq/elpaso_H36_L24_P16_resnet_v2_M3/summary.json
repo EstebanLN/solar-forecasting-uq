@@ -1,0 +1,73 @@
+{
+  "method": "combined_uq",
+  "arch": "resnet",
+  "site": "elpaso",
+  "optuna_version": "v2",
+  "temporal": {
+    "horizon_hours": 6.0,
+    "history_steps": 24,
+    "horizon_steps_H": 36
+  },
+  "ensemble_seeds": [
+    1,
+    7,
+    42
+  ],
+  "variance_net_seeds": [
+    1,
+    7,
+    42
+  ],
+  "baselines": {
+    "persistence_test": {
+      "n": 17429,
+      "rmse": 493.3387930032827,
+      "mae": 362.90153252624935,
+      "n_day": 8757,
+      "rmse_day": 566.416419542736,
+      "mae_day": 483.8490059495261,
+      "day_threshold": 20.0
+    }
+  },
+  "final_test": {
+    "n": 17429,
+    "rmse": 193.92450716421368,
+    "mae": 133.0099855349433,
+    "n_day": 8757,
+    "rmse_day": 220.19331767723324,
+    "mae_day": 166.10369809882422,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.6112518809836174,
+    "sigma_epi_day_mean": 76.73101806640625,
+    "sigma_a_day_mean": 267.7129821777344,
+    "sigma_tot_day_mean": 282.6869201660156,
+    "coverage_day_epistemic": {
+      "80": 0.3416695215256366,
+      "90": 0.43051273267100604,
+      "95": 0.5078223135777092
+    },
+    "coverage_day_aleatoric": {
+      "80": 0.9076167637318716,
+      "90": 0.9595751969852689,
+      "95": 0.9795592097750371
+    },
+    "coverage_day_combined": {
+      "80": 0.9216626698641087,
+      "90": 0.9639145826196186,
+      "95": 0.982071485668608
+    },
+    "sharpness_day_combined": {
+      "level": "90",
+      "interval_score_model": 995.3402099609375,
+      "interval_score_constant_width": 936.0310668945312,
+      "interval_score_skill_vs_constant": -0.06336236601972645,
+      "constant_width": 375.6756896972656,
+      "mean_width": 464.9786376953125,
+      "width_cv": 0.3357555866241455,
+      "corr_sigma_vs_abs_error": 0.3997400631295983,
+      "r2_sigma_vs_abs_error": 0.15979211807085525,
+      "corr_ceiling_if_perfectly_specified": 0.38824729719353573,
+      "corr_fraction_of_ceiling": 1.02960166373118
+    }
+  }
+}

@@ -23,6 +23,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+# Seeds every reported number averages over (decision of 2026-11-29): the
+# results table, the paired comparison, the combined UQ ensemble and the run
+# auditor all read this one constant. Runs with other seeds (13, and 100 in
+# the pre-Optuna baselines) stay on disk as backup but are never reported.
+REPORT_SEEDS: tuple[int, ...] = (1, 7, 42)
+
 
 def _val_rmse_day(meta: dict) -> float | None:
     fv = (meta.get("best_model") or {}).get("final_val") or {}

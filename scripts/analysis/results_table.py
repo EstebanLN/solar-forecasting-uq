@@ -20,6 +20,9 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RUNS_ROOT    = PROJECT_ROOT / "runs"
 
+sys.path.insert(0, str(PROJECT_ROOT / "src"))
+from solar_uq.run_select import REPORT_SEEDS  # noqa: E402
+
 HORIZON_LABEL = {1.0: "1 h", 2.0: "2 h", 3.0: "3 h", 6.0: "6 h"}
 
 MODEL_ORDER = [
@@ -41,11 +44,8 @@ MODEL_ORDER = [
     "MLP (SGLD)",
 ]
 
-# Seeds the reported numbers average over. Decision of 2026-11-29: every cell is
-# reported on the same three seeds, the set the paired comparison uses; runs with
-# other seeds (13, and 100 in the pre-Optuna baselines) are kept on disk as backup
-# but never enter the table. Override with --seeds.
-REPORT_SEEDS: tuple[int, ...] = (1, 7, 42)
+# Reported numbers average over REPORT_SEEDS (solar_uq.run_select); override
+# with --seeds.
 
 # Expected seeds per model family (for the status column and progress tracking).
 EXPECTED_SEEDS: dict[str, int] = {
