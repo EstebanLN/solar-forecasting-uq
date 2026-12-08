@@ -35,9 +35,10 @@ FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
 # ── Colour palette (colour-blind friendly) ──────────────────────────────────
 # The paper's deep-learning bars are the Optuna-tuned models; the per-site
-# source (Uniandes v1 4-seed, El Paso v2 2-seed) is selected in _load_summary()
-# to match Table tab:main exactly. The legacy single-seed baselines from
-# scripts/training/train_*_lstm.py are excluded there.
+# source (Uniandes from the v1 study, El Paso from v2) is selected in
+# _load_summary() to match Table tab:main. Every bar averages the seeds
+# results/summary.csv was built on ({1, 7, 42}, scripts/analysis/results_table.py).
+# The fixed-configuration baselines from scripts/training/ are excluded.
 PALETTE = {
     "Persistence":     "#999999",
     "SARIMA":          "#E69F00",
@@ -77,10 +78,10 @@ plt.rcParams.update({
 def _load_summary() -> pd.DataFrame:
     path = PROJECT_ROOT / "results" / "summary.csv"
     df = pd.read_csv(path)
-    # Site-specific provenance, matching Table tab:main exactly: the Uniandes
-    # deep-learning rows come from the v1 Optuna study (4 seeds), while El Paso,
-    # recomputed on the corrected ground truth, comes from the v2 study (2 seeds,
-    # and the tuned k-NN graph for GraphSAGE). A single global rename cannot
+    # Site-specific provenance, matching Table tab:main: the Uniandes
+    # deep-learning rows come from the v1 Optuna study, while El Paso,
+    # recomputed on the corrected ground truth, comes from the v2 study (with
+    # the tuned k-NN graph for GraphSAGE). A single global rename cannot
     # express this, so we select the right source per site here.
     src_by_site = {"uniandes": "(Optuna)", "elpaso": "(Optuna v2)"}
     frames = [df[df["model"].isin(["Persistence", "SARIMA"])].copy()]
@@ -111,11 +112,6 @@ def _bar_positions(n_horizons: int, n_models: int, group_gap: float = 0.35) -> n
 # ── Figure 1: Skill_day ──────────────────────────────────────────────────────
 
 def fig_skill_day(df: pd.DataFrame) -> None:
-    # El Paso is kept in the figure: its pre-fix "(Optuna)" [v1] deep-learning
-    # rows are gone from summary.csv (satellite-timestamp bug, see
-    # results.tex note), so its panel currently shows Persistence/SARIMA only
-    # -- ResNet-LSTM/GraphSAGE-LSTM bars will reappear once corrected
-    # retraining completes and repopulates summary.csv.
     sites      = ["elpaso", "uniandes"]
     horizons   = [1.0, 3.0, 6.0]
     models     = [m for m in MODEL_ORDER if m in df["model"].unique()]
@@ -172,7 +168,6 @@ def fig_skill_day(df: pd.DataFrame) -> None:
 # ── Figure 2: RMSE_day ───────────────────────────────────────────────────────
 
 def fig_rmse_day(df: pd.DataFrame) -> None:
-    # El Paso is kept in the figure -- see matching note in fig_skill_day above.
     sites    = ["elpaso", "uniandes"]
     horizons = [1.0, 3.0, 6.0]
     models   = [m for m in MODEL_ORDER if m in df["model"].unique()]

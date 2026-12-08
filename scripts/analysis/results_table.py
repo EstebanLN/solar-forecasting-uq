@@ -41,21 +41,25 @@ MODEL_ORDER = [
     "MLP (SGLD)",
 ]
 
-# Expected seeds per model family (for progress tracking).
-# v2 and fusion use the reduced two-seed protocol {42, 1} (see
-# run_sequential.sh and methodology ssec:optuna).
+# Seeds the reported numbers average over. Decision of 2026-11-29: every cell is
+# reported on the same three seeds, the set the paired comparison uses; runs with
+# other seeds (13, and 100 in the pre-Optuna baselines) are kept on disk as backup
+# but never enter the table. Override with --seeds.
+REPORT_SEEDS: tuple[int, ...] = (1, 7, 42)
+
+# Expected seeds per model family (for the status column and progress tracking).
 EXPECTED_SEEDS: dict[str, int] = {
-    "ResNet+LSTM (baseline, pre-Optuna)":     5,
-    "GraphSAGE+LSTM (baseline, pre-Optuna)":  5,
-    "MLP (Optuna)":                4,
-    "ResNet+LSTM (Optuna)":        4,
-    "GraphSAGE+LSTM (Optuna)":     4,
-    "ResNet+LSTM (Optuna v2)":     2,
-    "GraphSAGE+LSTM (Optuna v2)":  2,
-    "ConvGraph+LSTM":              2,
-    "Surface-only LSTM (Optuna)":  1,   # ground-only grid runs seed 42 alone
-    "Fusion ResNet+LSTM":          2,
-    "Fusion GraphSAGE+LSTM":       2,
+    "ResNet+LSTM (baseline, pre-Optuna)":     3,
+    "GraphSAGE+LSTM (baseline, pre-Optuna)":  3,
+    "MLP (Optuna)":                3,
+    "ResNet+LSTM (Optuna)":        3,
+    "GraphSAGE+LSTM (Optuna)":     3,
+    "ResNet+LSTM (Optuna v2)":     3,
+    "GraphSAGE+LSTM (Optuna v2)":  3,
+    "ConvGraph+LSTM":              3,
+    "Surface-only LSTM (Optuna)":  3,
+    "Fusion ResNet+LSTM":          3,
+    "Fusion GraphSAGE+LSTM":       3,
 }
 
 
@@ -471,8 +475,14 @@ def _save_flat_csv(records: list[dict], path: Path) -> None:
     df.to_csv(path, index=False, float_format="%.4f")
 
 
-def _save_markdown(table: pd.DataFrame, sites: list, horizons: list, path: Path) -> None:
-    lines = ["# Results Summary\n"]
+def _save_markdown(table: pd.DataFrame, sites: list, horizons: list, path: Path,
+                   seeds: tuple[int, ...] = REPORT_SEEDS) -> None:
+    lines = ["# Results Summary\n",
+             f"Test set, mean ± std over seeds {{{', '.join(map(str, seeds))}}}; per seed, the run with the "
+             "lowest validation RMSE_day. Persistence and the networks are scored on every 10-min test sample; "
+             "SARIMA (causal rolling origin) only on on-the-hour origins, so its row is not on the same sample. "
+             "The same-sample comparison and the paired tests are in runs/paired_comparison/summary.json "
+             "(scripts/analysis/paired_comparison.py).\n"]
     for site in sites:
         lines.append(f"\n## {site.upper()}\n")
         for h in horizons:
@@ -507,6 +517,8 @@ def main() -> None:
                     help="Also save per-seed flat CSV to results/master.csv")
     ap.add_argument("--out", default=str(PROJECT_ROOT / "results" / "summary.csv"),
                     help="Save aggregated CSV (default: results/summary.csv)")
+    ap.add_argument("--seeds", type=int, nargs="+", default=list(REPORT_SEEDS),
+                    help="seeds the table averages over (default: %(default)s)")
     ap.add_argument("--skip-audit", action="store_true",
                     help="Build the table even if scripts/analysis/audit_runs.py reports errors")
     args = ap.parse_args()
@@ -541,6 +553,8 @@ def main() -> None:
     all_records += _load_nn_runs(RUNS_ROOT / "resnet_lstm_sgld",           "ResNet+LSTM (SGLD)")
     all_records += _load_nn_runs(RUNS_ROOT / "graphsage_lstm_sgld",        "GraphSAGE+LSTM (SGLD)")
     all_records += _load_nn_runs(RUNS_ROOT / "mlp_sgld",                   "MLP (SGLD)")
+    seeds = tuple(args.seeds)
+    all_records = [r for r in all_records if r.get("seed") in seeds]
     all_records += _load_sarima_runs(RUNS_ROOT / "sarima")
 
     if not all_records:
@@ -564,7 +578,7 @@ def main() -> None:
     table.to_csv(out, index=False)
 
     md_out = out.with_suffix(".md")
-    _save_markdown(table, sites, horizons, md_out)
+    _save_markdown(table, sites, horizons, md_out, seeds)
 
     print(f"Saved → {out}")
     print(f"Saved → {md_out}")
