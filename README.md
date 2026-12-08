@@ -55,7 +55,8 @@ preparation). See [`CITATION.cff`](CITATION.cff).
 ├── results/              # Aggregated metrics (summary.md/.csv, master.csv) and figures
 ├── runs/                 # One directory per run (summary.json) and paired_comparison/; checkpoints not in git
 ├── scripts/              # Entrypoints, one folder per pipeline stage
-│   ├── data/             #   build_neighbor_pool, convert_pool_to_npy, build_manifests
+│   ├── data/             #   derive_surface_features, build_manifests, build_patch_store,
+│   │                     #   build_neighbor_pool, convert_pool_to_npy
 │   ├── baselines/        #   sarima (causal rolling-origin), sarima_order_search
 │   ├── training/         #   train_resnet_lstm, train_graphsage_lstm (fixed-config baselines)
 │   ├── tuning/           #   tune_<model> (Optuna) and refit_draws (re-train the best config)
@@ -97,6 +98,22 @@ Verify CUDA availability:
 ---
 
 ## Reproducing an experiment
+
+**Data preparation** (raw data are not in git; place the station CSVs in
+`data/raw/ground/` and the GOES-16 MCMIPF hourly files in `data/goes16_mcmipf/`):
+
+```bash
+# 1. raw CSV -> cleaned 10-min UTC series in data/ground_aligned/ (run all cells)
+jupyter nbconvert --to notebook --execute notebooks/01_ground_eda.ipynb --output-dir /tmp
+# 2. Uniandes: derived surface features (El Paso's CSV already has them)
+.venv/bin/python scripts/data/derive_surface_features.py
+# 3. train/val/test manifests per site and horizon
+.venv/bin/python scripts/data/build_manifests.py
+# 4. per-site satellite crops; ConvGraph also needs the neighbour pool
+.venv/bin/python scripts/data/build_patch_store.py
+.venv/bin/python scripts/data/build_neighbor_pool.py --site uniandes   # and --site elpaso
+.venv/bin/python scripts/data/convert_pool_to_npy.py
+```
 
 `scripts/` is ordered by pipeline stage: `data/` → `baselines/` → `tuning/` →
 `uq/` → `analysis/`. Each `tuning/tune_<model>.py` runs an Optuna hyperparameter
