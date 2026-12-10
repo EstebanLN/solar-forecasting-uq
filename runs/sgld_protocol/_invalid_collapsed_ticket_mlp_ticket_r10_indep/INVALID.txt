@@ -1,0 +1,1 @@
+El ticket de la ronda 10 de la MLP El Paso h6 s42 colapso (train_mse_norm=1.000, prediccion constante, skill 0.336). Este SGLD muestreo una red rota: resultado INVALIDO. 2026-12-10.

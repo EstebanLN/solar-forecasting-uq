@@ -12,7 +12,7 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 |---|---|---|---|
 | Persistence | 206.0 | 0.000 | — |
 | SARIMA | 123.6 | 0.395 | — |
-| MLP (Optuna) | 165.6 ±5.4 | 0.196 ±0.026 | 2/3 |
+| MLP (Optuna) | 166.7 ±4.3 | 0.191 ±0.021 | 3/3 ✓ |
 | ResNet+LSTM (Optuna v2) | 143.1 ±2.1 | 0.305 ±0.010 | 3/3 ✓ |
 | GraphSAGE+LSTM (Optuna v2) | 148.0 ±5.1 | 0.281 ±0.025 | 3/3 ✓ |
 | Surface-only LSTM (Optuna) | 118.7 ±1.5 | 0.424 ±0.007 | 3/3 ✓ |

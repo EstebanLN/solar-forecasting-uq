@@ -107,3 +107,24 @@ def test_empty_and_missing_roots_are_not_errors(tmp_path):
     assert best_members(tmp_path / "does_not_exist", "elpaso", 6.0) == {}
     assert scan_cell_runs(tmp_path, "elpaso", 6.0) == []
     assert pick_best([]) is None
+
+
+def test_run_synced_from_the_other_machine_keeps_its_checkpoint(tmp_path):
+    """summary.json records the absolute path of the machine that trained the run.
+
+    On 2026-12-09 the El Paso MLP, trained on the server, recorded a /home/...
+    path that does not exist locally, and the scan dropped the run although
+    best_model.pt sat in its directory: the SGLD warm start found no checkpoint.
+    """
+    d = _run(tmp_path, "cell_seed42_20260929_032028", seed=42, hidden_t=256)
+    m = json.loads((d / "summary.json").read_text())
+    m["best_model"]["best_ckpt_path"] = "/home/someone/elsewhere/cell_seed42_20260929_032028/best_model.pt"
+    (d / "summary.json").write_text(json.dumps(m))
+    runs = scan_cell_runs(tmp_path, "elpaso", 6.0, seed=42)
+    assert len(runs) == 1
+    assert runs[0]["ckpt"] == str(d / "best_model.pt")
+
+
+def test_run_without_any_checkpoint_is_still_skipped(tmp_path):
+    _run(tmp_path, "cell_seed42_20260101_000000", seed=42, with_ckpt=False)
+    assert scan_cell_runs(tmp_path, "elpaso", 6.0, seed=42) == []

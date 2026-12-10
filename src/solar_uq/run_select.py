@@ -30,6 +30,24 @@ from pathlib import Path
 REPORT_SEEDS: tuple[int, ...] = (1, 7, 42)
 
 
+def _resolve_ckpt(recorded: str | None, run_dir: Path) -> str | None:
+    """The checkpoint of a run on THIS machine, or None.
+
+    summary.json records the absolute path where the run was trained. A run
+    synced from the other machine records a path that does not exist here, and
+    checking only that path silently dropped the run: on 2026-12-09 the SGLD
+    warm start of the El Paso MLP found no checkpoint although best_model.pt sat
+    in its run directory. Fall back to the same file name inside run_dir.
+    """
+    if not recorded:
+        return None
+    p = Path(recorded)
+    if p.is_file():
+        return str(p)
+    local = Path(run_dir) / p.name
+    return str(local) if local.is_file() else None
+
+
 def _val_rmse_day(meta: dict) -> float | None:
     fv = (meta.get("best_model") or {}).get("final_val") or {}
     v = fv.get("rmse_day")
@@ -57,8 +75,8 @@ def scan_cell_runs(runs_root: Path, site: str, horizon_hours: float, seed=None) 
         if seed is not None and m.get("seed") != seed:
             continue
         bp = m.get("optuna", {}).get("best_params")
-        ck = (m.get("best_model") or {}).get("best_ckpt_path")
-        if not bp or not ck or not Path(ck).exists():
+        ck = _resolve_ckpt((m.get("best_model") or {}).get("best_ckpt_path"), d)
+        if not bp or ck is None:
             continue
         found.append({"run_dir": d, "name": d.name, "seed": int(m["seed"]),
                       "best_params": bp, "ckpt": ck, "val_rmse_day": _val_rmse_day(m)})
