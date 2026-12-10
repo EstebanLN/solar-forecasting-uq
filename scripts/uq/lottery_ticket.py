@@ -68,7 +68,35 @@ def parse_args():
                    help="existing lottery run directory to continue from (it is left untouched)")
     p.add_argument("--resume_round", type=int, default=None,
                    help="first round to redo; its mask is pruned from the trained ticket of the round before")
+    p.add_argument("--input_std", action="store_true",
+                   help="standardise each satellite band with its train-set mean/std before the model "
+                        "(the trained models do not; this tests whether it prevents the collapse)")
     return p.parse_args()
+
+
+class InputStd(torch.nn.Module):
+    """Per-band standardisation of the satellite tensor (B, L, C, H, W) in front of a model."""
+
+    def __init__(self, model, mu, sd):
+        super().__init__()
+        self.m = model
+        self.register_buffer("mu", mu.view(1, 1, -1, 1, 1))
+        self.register_buffer("sd", sd.view(1, 1, -1, 1, 1))
+
+    def forward(self, x, *rest):
+        return self.m((x - self.mu) / self.sd, *rest)
+
+
+def band_stats(train_ds, n_batches=16, bs=512):
+    """Mean and std of each band over ~8k training samples (fixed order, so reproducible)."""
+    acc = []
+    for i, b in enumerate(make_loader(train_ds, bs, shuffle=True, num_workers=0, seed=0, device="cpu")):
+        x = b[0].float()
+        acc.append(x.transpose(0, 2).reshape(x.shape[2], -1))
+        if i + 1 == n_batches:
+            break
+    X = torch.cat(acc, 1)
+    return X.mean(1), X.std(1).clamp_min(1e-6)
 
 
 def prunable(model):
@@ -107,7 +135,10 @@ def main():
     base = D["baseline_test"]["rmse_day"]
 
     seed_everything(args.seed)
-    model = zoo.build_model(args.arch, bp, args.patch, L, D["d_tab"], args.k_neighbors).to(dev)
+    model = zoo.build_model(args.arch, bp, args.patch, L, D["d_tab"], args.k_neighbors)
+    if args.input_std:
+        model = InputStd(model, *band_stats(D["train"]))
+    model = model.to(dev)
     theta0 = {k: v.detach().clone() for k, v in model.state_dict().items()}
     masks = {n: torch.ones_like(p, dtype=torch.bool) for n, p in prunable(model).items()}
     n_prunable = sum(m.numel() for m in masks.values())
@@ -118,11 +149,12 @@ def main():
 
     ts = pd.Timestamp.now("UTC").strftime("%Y%m%d_%H%M%S")
     H = int(round(args.hours_ahead * 6))
-    out = PROJECT_ROOT / "runs" / f"{args.arch}_lottery" / f"{args.site}_H{H}_L{L}_P{args.patch}_seed{args.seed}_{ts}"
+    family = f"{args.arch}_lottery" + ("_inputstd" if args.input_std else "")
+    out = PROJECT_ROOT / "runs" / family / f"{args.site}_H{H}_L{L}_P{args.patch}_seed{args.seed}_{ts}"
     out.mkdir(parents=True, exist_ok=True)
     print(f"\nLOTTERY TICKET | {args.arch} {args.site} h{args.hours_ahead} seed{args.seed} dev={dev}")
     print(f"  parametros: {n_total:,} total, {n_prunable:,} podables | {args.rounds} rondas al {args.prune_frac:.0%}"
-          f" | intentos por ronda: {args.max_attempts}")
+          f" | intentos por ronda: {args.max_attempts} | input_std: {args.input_std}")
 
     rows, start = [], 0
     if args.resume_from:
@@ -189,7 +221,7 @@ def main():
                        n_params_prunable=n_prunable, prune_frac=args.prune_frac,
                        max_attempts=args.max_attempts, collapse_loss=args.collapse_loss,
                        resumed_from=(Path(args.resume_from).name if args.resume_from else None),
-                       resume_round=args.resume_round,
+                       resume_round=args.resume_round, input_std=args.input_std,
                        persistence_test_rmse_day=base, rounds=rows),
                   open(out / "summary.json", "w"), indent=2)
         if r == args.rounds:
