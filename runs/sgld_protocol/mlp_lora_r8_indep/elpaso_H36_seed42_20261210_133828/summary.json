@@ -1,0 +1,49 @@
+{
+  "arch": "mlp",
+  "site": "elpaso",
+  "seed": 42,
+  "optuna_version": "v2",
+  "n_chains_used": 4,
+  "temporal": {
+    "horizon_hours": 6.0,
+    "history_steps": 24,
+    "horizon_steps_H": 36
+  },
+  "protocol": {
+    "n_chains": 4,
+    "epochs": 2500,
+    "burn_in": 500,
+    "n_monitor": 64,
+    "val_every": 25,
+    "sgld_lr": 1e-08,
+    "sgld_lr_final": 1e-09,
+    "sgld_schedule": "poly",
+    "sgld_gamma": 0.55,
+    "warm_start_ckpt": "/srv/projects/Proyecto_e_ladino/runs/mlp_optuna/elpaso_H36_L24_P16_seed42_20260929_032028/best_model.pt",
+    "parallel": true,
+    "chain_data_order": true
+  },
+  "ticket": null,
+  "lora": {
+    "rank": 8,
+    "n_last_linear": 2,
+    "alpha": 8
+  },
+  "diagnostics": {
+    "pred_rhat_max": 1.6575609417458,
+    "pred_rhat_median": 1.2226196269302845,
+    "pred_ess_min": 6.982850120847515,
+    "pred_ess_median": 9.644222854954705,
+    "val_rmse_day_rhat": 1.0344474805420916,
+    "val_rmse_day_ess": 115.95272888942968,
+    "val_rmse_day_drift": 38.93241151527539,
+    "persistence_val_rmse_day": 580.7740967318999,
+    "all_rhat_below_1p1": false
+  },
+  "chain_seconds": [
+    7145.170158624649,
+    7269.120277404785,
+    7185.48973441124,
+    6673.876969575882
+  ]
+}
