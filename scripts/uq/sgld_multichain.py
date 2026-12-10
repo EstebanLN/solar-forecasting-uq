@@ -53,7 +53,7 @@ from solar_uq.sgld import SGLD
 from solar_uq.train import seed_everything, eval_model
 from solar_uq.mcmc_diag import split_rhat, ess_bulk
 
-from solar_uq import lora, zoo
+from solar_uq import input_std, lora, zoo
 from solar_uq.run_select import find_optuna_best_params
 from solar_uq.zoo import SAT_ONLY_RUNS
 # Architectures outside the satellite-only registry (two-input fusion models and
@@ -151,6 +151,7 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
         # ones at exactly zero, so the chain samples the posterior restricted to
         # the surviving coordinates.
         tk = torch.load(args.ticket, map_location=DEVICE, weights_only=False)
+        model = input_std.wrap_like(model, tk["model_state"]).to(DEVICE)   # tickets from --input_std
         model.load_state_dict(tk["model_state"])
         named = dict(model.named_parameters())
         masks = [(named[n], m.to(DEVICE)) for n, m in tk["masks"].items()]

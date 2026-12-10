@@ -28,6 +28,10 @@
 # CHAIN_DATA_ORDER=1 gives every chain its own minibatch order (tag _indep). Without it
 # all chains see the same shuffles, which correlates them (found 2026-11-26).
 #
+# INPUT_STD=1 takes the ticket from runs/<arch>_lottery_inputstd/ (lottery_ticket.py
+# --input_std: satellite bands standardised in front of the model; tag _inputstd).
+# For a dense LoRA run on that model use ticket round 0 (the dense, unpruned network).
+#
 # Safety: waits for free VRAM, then runs a short smoke test (2 chains, 8
 # epochs) and launches the real run only if the smoke test wrote its
 # diagnostics. Both go to separate output roots.
@@ -41,9 +45,13 @@ SGLD="--sgld_lr 1e-08 --sgld_lr_final 1e-09 --sgld_prior_precision 10.0 --ckpt_e
 
 TICKET_ARG=""; TAG="dense"
 if [ -n "$ROUND" ]; then
-  T=$(ls -d runs/${ARCH}_lottery/${SITE}_H$((H*6))_*_seed${SEED}_* 2>/dev/null | sort | tail -1)
+  LDIR=runs/${ARCH}_lottery; [ "${INPUT_STD:-0}" = 1 ] && LDIR=${LDIR}_inputstd
+  T=$(ls -d ${LDIR}/${SITE}_H$((H*6))_*_seed${SEED}_* 2>/dev/null | sort | tail -1)
   [ -f "$T/ticket_round${ROUND}.pt" ] || { echo "!!! no existe $T/ticket_round${ROUND}.pt"; exit 1; }
   TICKET_ARG="--ticket $T/ticket_round${ROUND}.pt"; TAG="ticket_r${ROUND}"
+  [ "${INPUT_STD:-0}" = 1 ] && TAG="${TAG}_inputstd"
+elif [ "${INPUT_STD:-0}" = 1 ]; then
+  echo "!!! INPUT_STD=1 necesita una ronda de ticket (0 = la red densa)"; exit 1
 fi
 LORA_ARG=""
 if [ -n "${LORA_RANK:-}" ] && [ "${LORA_RANK}" != 0 ]; then

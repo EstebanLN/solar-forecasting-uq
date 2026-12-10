@@ -40,6 +40,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from solar_uq import zoo
 from solar_uq.data import make_loader
+from solar_uq.input_std import InputStd, band_stats
 from solar_uq.metrics import skill_score
 from solar_uq.train import eval_model, seed_everything, train_one_model
 
@@ -72,31 +73,6 @@ def parse_args():
                    help="standardise each satellite band with its train-set mean/std before the model "
                         "(the trained models do not; this tests whether it prevents the collapse)")
     return p.parse_args()
-
-
-class InputStd(torch.nn.Module):
-    """Per-band standardisation of the satellite tensor (B, L, C, H, W) in front of a model."""
-
-    def __init__(self, model, mu, sd):
-        super().__init__()
-        self.m = model
-        self.register_buffer("mu", mu.view(1, 1, -1, 1, 1))
-        self.register_buffer("sd", sd.view(1, 1, -1, 1, 1))
-
-    def forward(self, x, *rest):
-        return self.m((x - self.mu) / self.sd, *rest)
-
-
-def band_stats(train_ds, n_batches=16, bs=512):
-    """Mean and std of each band over ~8k training samples (fixed order, so reproducible)."""
-    acc = []
-    for i, b in enumerate(make_loader(train_ds, bs, shuffle=True, num_workers=0, seed=0, device="cpu")):
-        x = b[0].float()
-        acc.append(x.transpose(0, 2).reshape(x.shape[2], -1))
-        if i + 1 == n_batches:
-            break
-    X = torch.cat(acc, 1)
-    return X.mean(1), X.std(1).clamp_min(1e-6)
 
 
 def prunable(model):
