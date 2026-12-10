@@ -59,6 +59,15 @@ def parse_args():
     p.add_argument("--patience", type=int, default=8)
     p.add_argument("--num_workers", type=int, default=2)
     p.add_argument("--day_threshold", type=float, default=20.0)
+    p.add_argument("--max_attempts", type=int, default=1,
+                   help="trainings per round; a round whose training loss never drops below --collapse_loss "
+                        "is retried with a new data order. 1 = the original protocol (no retry)")
+    p.add_argument("--collapse_loss", type=float, default=0.95,
+                   help="normalised train MSE that a round must go below to count as trained")
+    p.add_argument("--resume_from", default=None,
+                   help="existing lottery run directory to continue from (it is left untouched)")
+    p.add_argument("--resume_round", type=int, default=None,
+                   help="first round to redo; its mask is pruned from the trained ticket of the round before")
     return p.parse_args()
 
 
@@ -70,8 +79,20 @@ def prunable(model):
     return {n: p for n, p in model.named_parameters() if p.ndim >= 2 and id(p) not in norm_ids}
 
 
+def prune_step(model, masks, frac):
+    """Global magnitude pruning of the survivors: drop `frac` of the smallest live weights."""
+    with torch.no_grad():
+        mags = torch.cat([p.detach().abs()[masks[n]] for n, p in prunable(model).items()])
+        k = int(frac * mags.numel())
+        thr = torch.kthvalue(mags.float().cpu(), k).values.item() if k > 0 else -1.0
+        for n, p in prunable(model).items():
+            masks[n] &= (p.detach().abs() > thr)
+
+
 def main():
     args = parse_args()
+    if (args.resume_from is None) != (args.resume_round is None):
+        raise SystemExit("--resume_from y --resume_round van juntos")
     two = zoo.ARCHS[args.arch]["two_input"]
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     cell = zoo.canonical_run(args.arch, args.site, args.hours_ahead, args.seed)
@@ -100,48 +121,80 @@ def main():
     out = PROJECT_ROOT / "runs" / f"{args.arch}_lottery" / f"{args.site}_H{H}_L{L}_P{args.patch}_seed{args.seed}_{ts}"
     out.mkdir(parents=True, exist_ok=True)
     print(f"\nLOTTERY TICKET | {args.arch} {args.site} h{args.hours_ahead} seed{args.seed} dev={dev}")
-    print(f"  parametros: {n_total:,} total, {n_prunable:,} podables | {args.rounds} rondas al {args.prune_frac:.0%}")
+    print(f"  parametros: {n_total:,} total, {n_prunable:,} podables | {args.rounds} rondas al {args.prune_frac:.0%}"
+          f" | intentos por ronda: {args.max_attempts}")
 
-    rows = []
-    for r in range(args.rounds + 1):
-        # rewind: survivors back to theta_0, removed weights to zero
-        model.load_state_dict(theta0)
-        with torch.no_grad():
-            for n, p in prunable(model).items():
-                p.mul_(masks[n].to(p.dtype))
-        seed_everything(args.seed + r)        # data order; the initial weights are fixed by theta_0
-        res = train_one_model(model=model, train_loader=tl, val_loader=vl, normalizer=norm,
-                              lr=bp["lr"], weight_decay=bp["weight_decay"], l1_reg=bp.get("l1_reg", 0.0),
-                              use_amp=(dev == "cuda"), epochs=args.epochs, patience=args.patience,
-                              day_threshold=args.day_threshold, device=dev, fusion=two)
+    rows, start = [], 0
+    if args.resume_from:
+        # Continue an earlier run from round R: rounds 0..R-1 are copied as they are (theta_0 and
+        # their tickets), and round R's mask is pruned from the TRAINED weights of round R-1,
+        # exactly as the uninterrupted loop would have done. The earlier directory is not touched.
+        src = Path(args.resume_from)
+        start = args.resume_round
+        prev = torch.load(src / f"ticket_round{start - 1}.pt", map_location=dev, weights_only=False)
+        theta0 = {k: v.to(dev) for k, v in prev["theta0"].items()}
+        for n in masks:
+            masks[n] = prev["masks"][n].to(dev)          # same dict object: the gradient hooks see it
+        model.load_state_dict(prev["model_state"])
+        old = json.load(open(src / "summary.json"))
+        rows = [dict(r, copied_from=src.name) for r in old["rounds"][:start]]
+        for r in range(start):
+            (out / f"ticket_round{r}.pt").write_bytes((src / f"ticket_round{r}.pt").read_bytes())
+        prune_step(model, masks, args.prune_frac)
+        print(f"  retomando {src.name} desde la ronda {start}")
+
+    for r in range(start, args.rounds + 1):
+        alive = sum(int(m.sum()) for m in masks.values())
+        attempts = []
+        for a in range(args.max_attempts):
+            # rewind: survivors back to theta_0, removed weights to zero
+            model.load_state_dict(theta0)
+            with torch.no_grad():
+                for n, p in prunable(model).items():
+                    p.mul_(masks[n].to(p.dtype))
+            # Attempt 0 is the original protocol (same loader, same seeding). A retry gets a
+            # loader with its own generator: the order comes from the loader, not the global seed.
+            order_seed = args.seed if a == 0 else args.seed + 1000 * a + r
+            loader = tl if a == 0 else make_loader(D["train"], bs, shuffle=True, num_workers=args.num_workers,
+                                                   seed=order_seed, device=dev)
+            seed_everything(args.seed + r if a == 0 else order_seed)
+            res = train_one_model(model=model, train_loader=loader, val_loader=vl, normalizer=norm,
+                                  lr=bp["lr"], weight_decay=bp["weight_decay"], l1_reg=bp.get("l1_reg", 0.0),
+                                  use_amp=(dev == "cuda"), epochs=args.epochs, patience=args.patience,
+                                  day_threshold=args.day_threshold, device=dev, fusion=two)
+            min_loss = min(e["train_mse_norm"] for e in res["train_log"])
+            collapsed = min_loss >= args.collapse_loss
+            attempts.append(dict(attempt=a, data_order_seed=order_seed, min_train_mse_norm=min_loss,
+                                 collapsed=collapsed, val_rmse_day=res["final_val"]["rmse_day"]))
+            if not collapsed:
+                break
+            print(f"  ronda {r:2d}, intento {a}: colapso (train_mse_norm min {min_loss:.4f})")
         with torch.no_grad():                 # the restored best state: re-assert the mask
             for n, p in prunable(model).items():
                 p.mul_(masks[n].to(p.dtype))
         test = eval_model(model, te, norm, args.day_threshold, dev, fusion=two)
-        alive = sum(int(m.sum()) for m in masks.values())
         row = dict(round=r, remaining_frac=alive / n_prunable, remaining_weights=alive,
                    best_epoch=res["best_epoch"], val_rmse_day=res["final_val"]["rmse_day"],
-                   test_rmse_day=test["rmse_day"], test_skill_day=skill_score(test["rmse_day"], base))
+                   test_rmse_day=test["rmse_day"], test_skill_day=skill_score(test["rmse_day"], base),
+                   collapsed=attempts[-1]["collapsed"], attempts=attempts)
         rows.append(row)
         print(f"  ronda {r:2d}: quedan {row['remaining_frac']:6.1%} ({alive:,}) | ep {row['best_epoch']:2d} | "
-              f"val {row['val_rmse_day']:.2f} | test skill_day {row['test_skill_day']:.3f}")
+              f"val {row['val_rmse_day']:.2f} | test skill_day {row['test_skill_day']:.3f}"
+              f"{' | COLAPSADA' if row['collapsed'] else ''} | intentos {len(attempts)}")
         torch.save(dict(theta0=theta0, masks={k: v.cpu() for k, v in masks.items()},
                         model_state=model.state_dict(), best_params=bp, row=row),
                    out / f"ticket_round{r}.pt")
         json.dump(dict(method="lottery_ticket", arch=args.arch, site=args.site, hours_ahead=args.hours_ahead,
                        seed=args.seed, source_run=cell["run_dir"].name, n_params_total=n_total,
                        n_params_prunable=n_prunable, prune_frac=args.prune_frac,
+                       max_attempts=args.max_attempts, collapse_loss=args.collapse_loss,
+                       resumed_from=(Path(args.resume_from).name if args.resume_from else None),
+                       resume_round=args.resume_round,
                        persistence_test_rmse_day=base, rounds=rows),
                   open(out / "summary.json", "w"), indent=2)
         if r == args.rounds:
             break
-        # global magnitude pruning of the survivors
-        with torch.no_grad():
-            mags = torch.cat([p.detach().abs()[masks[n]] for n, p in prunable(model).items()])
-            k = int(args.prune_frac * mags.numel())
-            thr = torch.kthvalue(mags.float().cpu(), k).values.item() if k > 0 else -1.0
-            for n, p in prunable(model).items():
-                masks[n] &= (p.detach().abs() > thr)
+        prune_step(model, masks, args.prune_frac)
     print(f"Saved -> {out}")
 
 
