@@ -19,7 +19,7 @@
     "sgld_lr_final": 1e-09,
     "sgld_schedule": "poly",
     "sgld_gamma": 0.55,
-    "warm_start_ckpt": "/srv/projects/Proyecto_e_ladino/runs/fusion_graphsage_lstm/uniandes_H36_L24_P16_seed42_20261114_102117/best_model.pt",
+    "warm_start_ckpt": "runs/fusion_graphsage_lstm/uniandes_H36_L24_P16_seed42_20261114_102117/best_model.pt",
     "parallel": true,
     "chain_data_order": true
   },

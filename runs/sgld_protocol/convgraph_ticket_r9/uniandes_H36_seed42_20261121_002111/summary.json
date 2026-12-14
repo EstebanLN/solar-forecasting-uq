@@ -19,7 +19,7 @@
     "sgld_lr_final": 1e-09,
     "sgld_schedule": "poly",
     "sgld_gamma": 0.55,
-    "warm_start_ckpt": "/home/estebanladino/Documents/solar-forecasting-uq/runs/convgraph_lstm/uniandes_H36_L24_P16_K8_seed42_20260921_102436/best_model.pt",
+    "warm_start_ckpt": "runs/convgraph_lstm/uniandes_H36_L24_P16_K8_seed42_20260921_102436/best_model.pt",
     "parallel": true
   },
   "ticket": "runs/convgraph_lottery/uniandes_H36_L24_P16_seed42_20261111_152634/ticket_round9.pt",

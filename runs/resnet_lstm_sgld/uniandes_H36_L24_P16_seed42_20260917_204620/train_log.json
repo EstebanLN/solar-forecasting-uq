@@ -385,7 +385,7 @@
     "val_rmse_day": 1655.8322779015766,
     "grad_norm_mean": 21874.500753489483,
     "epoch_seconds": 332.98936700820923,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0043.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0043.pt",
     "ens_val_rmse_day": 1655.8322779015766,
     "n_ens": 1
   },
@@ -415,7 +415,7 @@
     "val_rmse_day": 2334.014280499309,
     "grad_norm_mean": 27334.719445374412,
     "epoch_seconds": 333.9441213607788,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0046.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0046.pt",
     "ens_val_rmse_day": 1735.322002483393,
     "n_ens": 2,
     "weight_l2_from_prev_sample": 54.995967864990234
@@ -446,7 +446,7 @@
     "val_rmse_day": 2343.4088075571517,
     "grad_norm_mean": 22819.073662393144,
     "epoch_seconds": 333.3010528087616,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0049.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0049.pt",
     "ens_val_rmse_day": 1205.7242349168368,
     "n_ens": 3,
     "weight_l2_from_prev_sample": 52.17274475097656
@@ -477,7 +477,7 @@
     "val_rmse_day": 2969.6017532641285,
     "grad_norm_mean": 22898.78768550961,
     "epoch_seconds": 334.1354911327362,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0052.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0052.pt",
     "ens_val_rmse_day": 1434.6208565178174,
     "n_ens": 4,
     "weight_l2_from_prev_sample": 49.37070083618164
@@ -508,7 +508,7 @@
     "val_rmse_day": 1565.2883389717736,
     "grad_norm_mean": 25483.105455206536,
     "epoch_seconds": 334.6177065372467,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0055.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0055.pt",
     "ens_val_rmse_day": 1189.544886170148,
     "n_ens": 5,
     "weight_l2_from_prev_sample": 46.89171600341797
@@ -539,7 +539,7 @@
     "val_rmse_day": 1401.0592885697013,
     "grad_norm_mean": 18938.60844738028,
     "epoch_seconds": 334.66640186309814,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0058.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0058.pt",
     "ens_val_rmse_day": 1003.8079503551436,
     "n_ens": 6,
     "weight_l2_from_prev_sample": 44.45957946777344
@@ -570,7 +570,7 @@
     "val_rmse_day": 1843.5544691763039,
     "grad_norm_mean": 19472.9129931397,
     "epoch_seconds": 334.04837346076965,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0061.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0061.pt",
     "ens_val_rmse_day": 1043.7915967121305,
     "n_ens": 7,
     "weight_l2_from_prev_sample": 42.152244567871094
@@ -601,7 +601,7 @@
     "val_rmse_day": 2200.6065849867064,
     "grad_norm_mean": 11622.887425804754,
     "epoch_seconds": 334.50165843963623,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0064.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0064.pt",
     "ens_val_rmse_day": 1122.7235080610114,
     "n_ens": 8,
     "weight_l2_from_prev_sample": 40.01369094848633
@@ -632,7 +632,7 @@
     "val_rmse_day": 2553.3857800038854,
     "grad_norm_mean": 19355.144900398936,
     "epoch_seconds": 333.9334964752197,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0067.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0067.pt",
     "ens_val_rmse_day": 1213.725660845025,
     "n_ens": 9,
     "weight_l2_from_prev_sample": 37.9466438293457
@@ -663,7 +663,7 @@
     "val_rmse_day": 3444.9349299238825,
     "grad_norm_mean": 40042.465844389764,
     "epoch_seconds": 333.771999835968,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0070.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0070.pt",
     "ens_val_rmse_day": 1374.7118612888169,
     "n_ens": 10,
     "weight_l2_from_prev_sample": 35.95305252075195
@@ -694,7 +694,7 @@
     "val_rmse_day": 2813.907298055073,
     "grad_norm_mean": 34192.04579023311,
     "epoch_seconds": 334.2072536945343,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0073.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0073.pt",
     "ens_val_rmse_day": 1275.6645460681398,
     "n_ens": 11,
     "weight_l2_from_prev_sample": 34.15565490722656
@@ -725,7 +725,7 @@
     "val_rmse_day": 2168.6049137888904,
     "grad_norm_mean": 40697.395946004435,
     "epoch_seconds": 334.29857110977173,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0076.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0076.pt",
     "ens_val_rmse_day": 1288.3987442984223,
     "n_ens": 12,
     "weight_l2_from_prev_sample": 32.374244689941406
@@ -756,7 +756,7 @@
     "val_rmse_day": 2533.7397873043055,
     "grad_norm_mean": 34064.086981636494,
     "epoch_seconds": 332.5460321903229,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0079.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0079.pt",
     "ens_val_rmse_day": 1313.9127529685848,
     "n_ens": 13,
     "weight_l2_from_prev_sample": 30.652908325195312
@@ -787,7 +787,7 @@
     "val_rmse_day": 5463.925209281522,
     "grad_norm_mean": 46527.662826676926,
     "epoch_seconds": 334.9251492023468,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0082.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0082.pt",
     "ens_val_rmse_day": 1573.7472634341586,
     "n_ens": 14,
     "weight_l2_from_prev_sample": 29.0610408782959
@@ -818,7 +818,7 @@
     "val_rmse_day": 3346.4723607266696,
     "grad_norm_mean": 51371.636437131965,
     "epoch_seconds": 331.86572766304016,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0085.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0085.pt",
     "ens_val_rmse_day": 1626.6176207180247,
     "n_ens": 15,
     "weight_l2_from_prev_sample": 27.555461883544922
@@ -849,7 +849,7 @@
     "val_rmse_day": 2140.330901086236,
     "grad_norm_mean": 35354.94937969507,
     "epoch_seconds": 333.4529986381531,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0088.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0088.pt",
     "ens_val_rmse_day": 1587.4570103212477,
     "n_ens": 16,
     "weight_l2_from_prev_sample": 26.18161964416504
@@ -880,7 +880,7 @@
     "val_rmse_day": 5836.117564193367,
     "grad_norm_mean": 32541.346936081733,
     "epoch_seconds": 335.42181301116943,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0091.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0091.pt",
     "ens_val_rmse_day": 1758.0752990417843,
     "n_ens": 17,
     "weight_l2_from_prev_sample": 24.769737243652344
@@ -911,7 +911,7 @@
     "val_rmse_day": 6836.743083608387,
     "grad_norm_mean": 28531.205707430243,
     "epoch_seconds": 334.1316571235657,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0094.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0094.pt",
     "ens_val_rmse_day": 1998.7754723189564,
     "n_ens": 18,
     "weight_l2_from_prev_sample": 23.4997615814209
@@ -942,7 +942,7 @@
     "val_rmse_day": 2645.1708014598626,
     "grad_norm_mean": 29714.876553771992,
     "epoch_seconds": 335.01304626464844,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0097.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0097.pt",
     "ens_val_rmse_day": 1972.2486958108375,
     "n_ens": 19,
     "weight_l2_from_prev_sample": 22.285499572753906
@@ -973,7 +973,7 @@
     "val_rmse_day": 5422.258440212194,
     "grad_norm_mean": 39445.61431542596,
     "epoch_seconds": 334.6123478412628,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0100.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0100.pt",
     "ens_val_rmse_day": 2125.2240601138556,
     "n_ens": 20,
     "weight_l2_from_prev_sample": 21.11789894104004
@@ -1004,7 +1004,7 @@
     "val_rmse_day": 4460.870473489005,
     "grad_norm_mean": 62773.048782836806,
     "epoch_seconds": 332.41114234924316,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0103.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0103.pt",
     "ens_val_rmse_day": 2206.0623068678156,
     "n_ens": 21,
     "weight_l2_from_prev_sample": 20.088468551635742
@@ -1035,7 +1035,7 @@
     "val_rmse_day": 4273.409907350579,
     "grad_norm_mean": 61181.465564634855,
     "epoch_seconds": 334.4104630947113,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0106.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0106.pt",
     "ens_val_rmse_day": 2238.2033497987136,
     "n_ens": 22,
     "weight_l2_from_prev_sample": 19.00896644592285
@@ -1066,7 +1066,7 @@
     "val_rmse_day": 2808.5254754530088,
     "grad_norm_mean": 36433.62267941004,
     "epoch_seconds": 332.298547744751,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0109.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0109.pt",
     "ens_val_rmse_day": 2211.745528819577,
     "n_ens": 23,
     "weight_l2_from_prev_sample": 18.01394271850586
@@ -1097,7 +1097,7 @@
     "val_rmse_day": 2719.6780696341607,
     "grad_norm_mean": 40021.0376131345,
     "epoch_seconds": 333.89614486694336,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0112.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0112.pt",
     "ens_val_rmse_day": 2187.631613568568,
     "n_ens": 24,
     "weight_l2_from_prev_sample": 17.080978393554688
@@ -1128,7 +1128,7 @@
     "val_rmse_day": 2626.0188875233994,
     "grad_norm_mean": 30305.447314209487,
     "epoch_seconds": 334.11170721054077,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0115.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0115.pt",
     "ens_val_rmse_day": 2150.7654308812484,
     "n_ens": 25,
     "weight_l2_from_prev_sample": 16.221494674682617
@@ -1159,7 +1159,7 @@
     "val_rmse_day": 4554.718315484824,
     "grad_norm_mean": 32139.1326865243,
     "epoch_seconds": 334.55307936668396,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0118.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0118.pt",
     "ens_val_rmse_day": 2225.6090826872564,
     "n_ens": 26,
     "weight_l2_from_prev_sample": 15.383584976196289
@@ -1190,7 +1190,7 @@
     "val_rmse_day": 3673.1855263865127,
     "grad_norm_mean": 36113.069660693975,
     "epoch_seconds": 335.6275007724762,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0121.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0121.pt",
     "ens_val_rmse_day": 2263.6555430737517,
     "n_ens": 27,
     "weight_l2_from_prev_sample": 14.57682991027832
@@ -1221,7 +1221,7 @@
     "val_rmse_day": 4633.0605044871145,
     "grad_norm_mean": 46648.14026857045,
     "epoch_seconds": 332.43927526474,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0124.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0124.pt",
     "ens_val_rmse_day": 2323.983342150535,
     "n_ens": 28,
     "weight_l2_from_prev_sample": 13.816499710083008
@@ -1252,7 +1252,7 @@
     "val_rmse_day": 4610.356358119877,
     "grad_norm_mean": 34215.47237549187,
     "epoch_seconds": 334.19037342071533,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0127.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0127.pt",
     "ens_val_rmse_day": 2379.8072859718736,
     "n_ens": 29,
     "weight_l2_from_prev_sample": 13.116436004638672
@@ -1283,7 +1283,7 @@
     "val_rmse_day": 4311.5664098846755,
     "grad_norm_mean": 55968.05838106747,
     "epoch_seconds": 333.532169342041,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0130.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H36_L24_P16_seed42_20260917_204620/checkpoint_e0130.pt",
     "ens_val_rmse_day": 2420.559580158185,
     "n_ens": 30,
     "weight_l2_from_prev_sample": 12.438291549682617

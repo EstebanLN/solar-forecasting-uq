@@ -7,10 +7,10 @@
   "debug": false,
   "day_threshold": 20.0,
   "data_paths": {
-    "site_dir": "/srv/projects/Proyecto_e_ladino/data/datasets/manifest_v1/uniandes/h6",
-    "patches_root": "/srv/projects/Proyecto_e_ladino/data/patches_v1/uniandes/P16",
-    "ground_path": "/srv/projects/Proyecto_e_ladino/data/ground_aligned/ground_10min_utc_uniandes.parquet",
-    "run_dir": "/srv/projects/Proyecto_e_ladino/runs/fusion_graphsage_lstm/uniandes_H36_L24_P16_seed42_20260903_120913"
+    "site_dir": "data/datasets/manifest_v1/uniandes/h6",
+    "patches_root": "data/patches_v1/uniandes/P16",
+    "ground_path": "data/ground_aligned/ground_10min_utc_uniandes.parquet",
+    "run_dir": "runs/fusion_graphsage_lstm/uniandes_H36_L24_P16_seed42_20260903_120913"
   },
   "temporal": {
     "freq_min": 10,
@@ -97,7 +97,7 @@
     "best_epoch": 4,
     "train_seconds_total": 7192.100960493088,
     "n_params": 99553,
-    "best_ckpt_path": "/srv/projects/Proyecto_e_ladino/runs/fusion_graphsage_lstm/uniandes_H36_L24_P16_seed42_20260903_120913/best_model.pt",
+    "best_ckpt_path": "runs/fusion_graphsage_lstm/uniandes_H36_L24_P16_seed42_20260903_120913/best_model.pt",
     "final_val": {
       "n": 12407,
       "rmse": 155.69552747196843,

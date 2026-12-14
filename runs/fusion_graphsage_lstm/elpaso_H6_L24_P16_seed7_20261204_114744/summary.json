@@ -7,10 +7,10 @@
   "debug": false,
   "day_threshold": 20.0,
   "data_paths": {
-    "site_dir": "/srv/projects/Proyecto_e_ladino/data/datasets/manifest_v1/elpaso/h1",
-    "patches_root": "/srv/projects/Proyecto_e_ladino/data/patches_v1/elpaso/P16",
-    "ground_path": "/srv/projects/Proyecto_e_ladino/data/ground_aligned/ground_10min_utc_elpaso.parquet",
-    "run_dir": "/srv/projects/Proyecto_e_ladino/runs/fusion_graphsage_lstm/elpaso_H6_L24_P16_seed7_20261204_114744"
+    "site_dir": "data/datasets/manifest_v1/elpaso/h1",
+    "patches_root": "data/patches_v1/elpaso/P16",
+    "ground_path": "data/ground_aligned/ground_10min_utc_elpaso.parquet",
+    "run_dir": "runs/fusion_graphsage_lstm/elpaso_H6_L24_P16_seed7_20261204_114744"
   },
   "temporal": {
     "freq_min": 10,
@@ -126,7 +126,7 @@
     "best_epoch": 7,
     "train_seconds_total": 18666.592071056366,
     "n_params": 515137,
-    "best_ckpt_path": "/srv/projects/Proyecto_e_ladino/runs/fusion_graphsage_lstm/elpaso_H6_L24_P16_seed7_20261204_114744/best_model.pt",
+    "best_ckpt_path": "runs/fusion_graphsage_lstm/elpaso_H6_L24_P16_seed7_20261204_114744/best_model.pt",
     "final_val": {
       "n": 16980,
       "rmse": 99.69178461310005,

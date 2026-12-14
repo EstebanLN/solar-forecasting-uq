@@ -4,7 +4,7 @@
   "site": "uniandes",
   "seed": 1,
   "horizon_hours": 1.0,
-  "source_mean_ckpt": "/srv/projects/Proyecto_e_ladino/runs/mlp_optuna/uniandes_H6_L24_P16_seed1_20260514_180012/best_model.pt",
+  "source_mean_ckpt": "runs/mlp_optuna/uniandes_H6_L24_P16_seed1_20260514_180012/best_model.pt",
   "best_epoch": 23,
   "train_seconds_total": 6927.013227939606,
   "test": {

@@ -7,10 +7,10 @@
   "debug": false,
   "day_threshold": 20.0,
   "data_paths": {
-    "site_dir": "/home/estebanladino/Documents/solar-forecasting-uq/data/datasets/manifest_v1/elpaso/h6",
-    "patches_root": "/home/estebanladino/Documents/solar-forecasting-uq/data/patches_v1/elpaso/P16",
-    "ground_path": "/home/estebanladino/Documents/solar-forecasting-uq/data/ground_aligned/ground_10min_utc_elpaso.parquet",
-    "run_dir": "/home/estebanladino/Documents/solar-forecasting-uq/runs/mlp_optuna/elpaso_H36_L24_P16_seed42_20260929_032028"
+    "site_dir": "data/datasets/manifest_v1/elpaso/h6",
+    "patches_root": "data/patches_v1/elpaso/P16",
+    "ground_path": "data/ground_aligned/ground_10min_utc_elpaso.parquet",
+    "run_dir": "runs/mlp_optuna/elpaso_H36_L24_P16_seed42_20260929_032028"
   },
   "temporal": {
     "freq_min": 10,
@@ -84,7 +84,7 @@
     "best_epoch": 2,
     "train_seconds_total": 2902.351013660431,
     "n_params": 231937,
-    "best_ckpt_path": "/home/estebanladino/Documents/solar-forecasting-uq/runs/mlp_optuna/elpaso_H36_L24_P16_seed42_20260929_032028/best_model.pt",
+    "best_ckpt_path": "runs/mlp_optuna/elpaso_H36_L24_P16_seed42_20260929_032028/best_model.pt",
     "final_val": {
       "n": 16974,
       "rmse": 319.2250034762399,

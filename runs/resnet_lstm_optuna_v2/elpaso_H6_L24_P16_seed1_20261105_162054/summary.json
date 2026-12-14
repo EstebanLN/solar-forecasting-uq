@@ -7,10 +7,10 @@
   "debug": false,
   "day_threshold": 20.0,
   "data_paths": {
-    "site_dir": "/srv/projects/Proyecto_e_ladino/data/datasets/manifest_v1/elpaso/h1",
-    "patches_root": "/srv/projects/Proyecto_e_ladino/data/patches_v1/elpaso/P16",
-    "ground_path": "/srv/projects/Proyecto_e_ladino/data/ground_aligned/ground_10min_utc_elpaso.parquet",
-    "run_dir": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_optuna_v2/elpaso_H6_L24_P16_seed1_20261105_162054"
+    "site_dir": "data/datasets/manifest_v1/elpaso/h1",
+    "patches_root": "data/patches_v1/elpaso/P16",
+    "ground_path": "data/ground_aligned/ground_10min_utc_elpaso.parquet",
+    "run_dir": "runs/resnet_lstm_optuna_v2/elpaso_H6_L24_P16_seed1_20261105_162054"
   },
   "temporal": {
     "freq_min": 10,

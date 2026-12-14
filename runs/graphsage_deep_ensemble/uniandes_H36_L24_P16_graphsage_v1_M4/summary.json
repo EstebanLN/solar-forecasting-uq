@@ -26,10 +26,10 @@
       42
     ],
     "member_ckpts": [
-      "/srv/projects/Proyecto_e_ladino/runs/graphsage_lstm_optuna/uniandes_H36_L24_P16_seed1_20260420_152300/best_model.pt",
-      "/srv/projects/Proyecto_e_ladino/runs/graphsage_lstm_optuna/uniandes_H36_L24_P16_seed7_20260501_202748/best_model.pt",
-      "/srv/projects/Proyecto_e_ladino/runs/graphsage_lstm_optuna/uniandes_H36_L24_P16_seed13_20260502_112159/best_model.pt",
-      "/srv/projects/Proyecto_e_ladino/runs/graphsage_lstm_optuna/uniandes_H36_L24_P16_seed42_20260430_235218/best_model.pt"
+      "runs/graphsage_lstm_optuna/uniandes_H36_L24_P16_seed1_20260420_152300/best_model.pt",
+      "runs/graphsage_lstm_optuna/uniandes_H36_L24_P16_seed7_20260501_202748/best_model.pt",
+      "runs/graphsage_lstm_optuna/uniandes_H36_L24_P16_seed13_20260502_112159/best_model.pt",
+      "runs/graphsage_lstm_optuna/uniandes_H36_L24_P16_seed42_20260430_235218/best_model.pt"
     ]
   },
   "baselines": {

@@ -43,7 +43,7 @@
     "val_rmse_day": 281.6238796343448,
     "grad_norm_mean": 1.7260841301509313,
     "epoch_seconds": 2.517256498336792,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H6_L24_P16_seed42_20260909_132249/checkpoint_e0005.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H6_L24_P16_seed42_20260909_132249/checkpoint_e0005.pt",
     "ens_val_rmse_day": 281.6238796343448,
     "n_ens": 1
   },
@@ -64,7 +64,7 @@
     "val_rmse_day": 280.3717112939429,
     "grad_norm_mean": 1.7427061796188354,
     "epoch_seconds": 2.555051326751709,
-    "checkpoint_saved": "/srv/projects/Proyecto_e_ladino/runs/resnet_lstm_sgld/uniandes_H6_L24_P16_seed42_20260909_132249/checkpoint_e0007.pt",
+    "checkpoint_saved": "runs/resnet_lstm_sgld/uniandes_H6_L24_P16_seed42_20260909_132249/checkpoint_e0007.pt",
     "ens_val_rmse_day": 279.6619734287656,
     "n_ens": 2,
     "weight_l2_from_prev_sample": 0.9101172685623169
