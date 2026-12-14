@@ -177,6 +177,8 @@ aia_autostart.sh
 scripts/run_*_queue.sh
 runs/optuna_storage/
 runs/_*_descartados/
+runs/_fusion_uni_invalid_zeroed/
+runs/**/_killed_*/
 
 # Frozen wheels for the Docker image (5.4 GB, kept locally and on the server)
 docker/wheelhouse/
