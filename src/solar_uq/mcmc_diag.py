@@ -1,4 +1,5 @@
-"""Markov-chain diagnostics: split-R-hat and bulk-ESS.
+"""Markov-chain diagnostics: split-R-hat and bulk-ESS across chains, and single-chain
+autocorrelation, ESS and Geweke z (used by the SGLD Markov-chain figure).
 
 Standard implementations (Gelman et al., BDA3; Vehtari et al. 2021 for split-R-hat;
 Geyer's initial monotone sequence for ESS). No external dependency beyond numpy,
@@ -81,3 +82,38 @@ def ess_bulk(chains: np.ndarray) -> np.ndarray | float:
         tau = 1.0 + 2.0 * rho_sum
         ess[d] = float(M * N / max(tau, 1e-8))
     return float(ess[0]) if squeeze else ess
+
+
+def autocorr(x: np.ndarray, max_lag: int | None = None) -> np.ndarray:
+    x = np.asarray(x, float); x = x - x.mean(); n = len(x)
+    max_lag = max_lag or (n - 1)
+    v = np.var(x) + 1e-12
+    return np.array([1.0 if k == 0 else float((x[:n-k] * x[k:]).mean() / v)
+                     for k in range(max_lag + 1)])
+
+
+def ess_single_chain(x: np.ndarray) -> float:
+    """Effective sample size via initial-positive-sequence autocorr sum."""
+    n = len(x); rho = autocorr(x, max_lag=n - 1)
+    s = 0.0
+    for k in range(1, len(rho)):
+        if rho[k] <= 0:  # truncate at first non-positive autocorrelation
+            break
+        s += rho[k]
+    return float(n / (1.0 + 2.0 * s))
+
+
+def geweke_z(x: np.ndarray, first: float = 0.1, last: float = 0.5) -> float:
+    n = len(x); a = x[:max(2, int(first * n))]; b = x[int((1 - last) * n):]
+    va, vb = np.var(a) / len(a) + 1e-12, np.var(b) / len(b) + 1e-12
+    return float((a.mean() - b.mean()) / np.sqrt(va + vb))
+
+
+def diagnose(chain: np.ndarray, label: str) -> dict:
+    chain = np.asarray(chain, float)
+    n = len(chain); e = ess_single_chain(chain); z = geweke_z(chain)
+    rho1 = autocorr(chain, 1)[1] if n > 1 else float("nan")
+    d = {"label": label, "n": n, "ess": round(e, 2),
+         "ess_per_sample": round(e / n, 3), "lag1_autocorr": round(rho1, 3),
+         "geweke_z": round(z, 2), "stationary_|z|<2": bool(abs(z) < 2.0)}
+    return d

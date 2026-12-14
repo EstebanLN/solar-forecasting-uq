@@ -29,22 +29,22 @@ scripts/analysis/sgld_multichain_figure.py for its figures. Keep this script whi
 cites its output; retire both together, not one without the other.
 """
 from __future__ import annotations
-import argparse, json, sys
+import argparse
+import json
 from pathlib import Path
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import sgld_markov_diagnostics as mk  # noqa: E402  (sibling script in scripts/analysis/)
+from solar_uq import paths
+from solar_uq.mcmc_diag import autocorr, diagnose
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run_dir")
-    ap.add_argument("--out", default=str(ROOT / "results" / "figures" / "sgld_markov_diagnostic.png"))
+    ap.add_argument("--out", default=str(paths.FIGURES / "sgld_markov_diagnostic.png"))
     a = ap.parse_args()
     rd = Path(a.run_dir)
     s = json.load(open(rd / "summary.json"))
@@ -58,8 +58,8 @@ def main():
     chain = np.array([r["val_rmse_day"] for r in rows if "val_rmse_day" in r], float)
     ep = np.arange(1, len(chain) + 1)
     sampled = chain[burn::every]                       # collected posterior samples
-    dg_full = mk.diagnose(chain, "full")
-    dg_samp = mk.diagnose(sampled, "sampled")
+    dg_full = diagnose(chain, "full")
+    dg_samp = diagnose(sampled, "sampled")
     backbone = chain[0]                                # warm-start starting RMSE_day
 
     C = {"drift": "#EE6677", "samp": "#4477AA", "ref": "#999999", "ok": "#229988"}
@@ -79,7 +79,7 @@ def main():
     ax[0].legend(fontsize=7.5, loc="upper left", framealpha=0.9)
 
     # (B) autocorrelation -----------------------------------------------------
-    rho = mk.autocorr(sampled, max_lag=min(20, len(sampled) - 1))
+    rho = autocorr(sampled, max_lag=min(20, len(sampled) - 1))
     ax[1].bar(range(len(rho)), rho, color=C["samp"], width=0.7)
     ax[1].axhline(0, color="k", lw=0.6)
     ax[1].set_xlabel("lag"); ax[1].set_ylabel("autocorrelation")
