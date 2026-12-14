@@ -26,16 +26,18 @@ from __future__ import annotations
 import argparse, json, time
 from pathlib import Path
 
-import numpy as np, optuna, pandas as pd, torch, torch.nn as nn
+import optuna
+import pandas as pd
+import torch
+import torch.nn as nn
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
 import sys
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
-
+from solar_uq import paths
 from solar_uq.data import (TargetNormalizer, make_loader, preload_patch_cache,
                            read_history_steps_from_manifest)
 from solar_uq.loaders.fusion_dataset import SurfaceSeqDataset, FusionPatchSeqDataset
-from solar_uq.metrics import eval_persistence, metrics_from_arrays, skill_score
+from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.models.surface_only_lstm import SurfaceOnlyLSTM
 from solar_uq.train import seed_everything, eval_model
 
@@ -63,10 +65,10 @@ def main() -> None:
 
     DEV = args.device
     horizon = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
-    SITE_DIR = PROJECT_ROOT / "data" / "datasets" / "manifest_v1" / args.site / f"h{args.hours_ahead}"
-    PATCHES = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
-    SURF = PROJECT_ROOT / "data" / "ground_aligned" / f"ground_10min_utc_{args.site}.parquet"
-    OUT = Path(args.runs_root) if args.runs_root else PROJECT_ROOT / "runs" / "surface_only"
+    SITE_DIR = paths.manifest_dir(args.site, args.hours_ahead)
+    PATCHES = paths.patch_dir(args.site, args.patch)
+    SURF = paths.ground_parquet(args.site)
+    OUT = Path(args.runs_root) if args.runs_root else paths.RUNS / "surface_only"
     OUT.mkdir(parents=True, exist_ok=True)
 
     seed_everything(args.seed)
@@ -142,7 +144,7 @@ def main() -> None:
     # three ~19-hour Uniandes studies when the machine rebooted for a kernel
     # upgrade on 2026-10-29; nothing of a killed in-memory study is recoverable.
     STUDY_NAME = f"surface_only_{args.site}_h{args.hours_ahead}_s{args.seed}"
-    storage_dir = PROJECT_ROOT / "runs" / "optuna_storage"
+    storage_dir = paths.OPTUNA_STORAGE
     storage_dir.mkdir(parents=True, exist_ok=True)
     storage_url = f"sqlite:///{storage_dir / (STUDY_NAME + '.db')}"
     study = optuna.create_study(study_name=STUDY_NAME,

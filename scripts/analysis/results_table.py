@@ -17,11 +17,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RUNS_ROOT    = PROJECT_ROOT / "runs"
+from solar_uq import paths
+from solar_uq.run_select import REPORT_SEEDS
 
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
-from solar_uq.run_select import REPORT_SEEDS  # noqa: E402
+RUNS_ROOT = paths.RUNS
 
 HORIZON_LABEL = {1.0: "1 h", 2.0: "2 h", 3.0: "3 h", 6.0: "6 h"}
 
@@ -519,7 +518,7 @@ def main() -> None:
     ap.add_argument("--no-progress", action="store_true", help="Skip HPO progress section")
     ap.add_argument("--flat",        action="store_true",
                     help="Also save per-seed flat CSV to results/master.csv")
-    ap.add_argument("--out", default=str(PROJECT_ROOT / "results" / "summary.csv"),
+    ap.add_argument("--out", default=str(paths.RESULTS / "summary.csv"),
                     help="Save aggregated CSV (default: results/summary.csv)")
     ap.add_argument("--seeds", type=int, nargs="+", default=list(REPORT_SEEDS),
                     help="seeds the table averages over (default: %(default)s)")
@@ -534,7 +533,7 @@ def main() -> None:
     # after a reviewer asks.
     if not args.skip_audit:
         import subprocess
-        r = subprocess.run([sys.executable, str(PROJECT_ROOT / "scripts" / "analysis" / "audit_runs.py")],
+        r = subprocess.run([sys.executable, str(Path(__file__).with_name("audit_runs.py"))],
                            capture_output=True, text=True)
         if r.returncode != 0:
             print(r.stdout)

@@ -23,16 +23,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import torch
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from solar_uq import paths
 from solar_uq.data import (
     GraphSeqDataset,
     PatchSeqDataset,
@@ -114,11 +112,10 @@ def main() -> None:
     print(f"\nDEEP ENSEMBLE | arch={args.arch} | optuna={args.optuna_version} | "
           f"site={args.site} | hours={args.hours_ahead} | device={DEVICE}")
 
-    DATASET_ROOT = PROJECT_ROOT / "data" / "datasets" / "manifest_v1"
-    GROUND_DIR   = PROJECT_ROOT / "data" / "ground_aligned"
-    PATCHES_ROOT = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
-    OPTUNA_ROOT  = PROJECT_ROOT / "runs" / cfg[args.optuna_version]
-    OUT_ROOT     = Path(args.runs_root) if args.runs_root else PROJECT_ROOT / "runs" / f"{args.arch}_deep_ensemble"
+    DATASET_ROOT = paths.MANIFESTS
+    PATCHES_ROOT = paths.patch_dir(args.site, args.patch)
+    OPTUNA_ROOT  = paths.RUNS / cfg[args.optuna_version]
+    OUT_ROOT     = Path(args.runs_root) if args.runs_root else paths.RUNS / f"{args.arch}_deep_ensemble"
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
 
     SITE_DIR = DATASET_ROOT / args.site / f"h{args.hours_ahead}"
@@ -142,7 +139,7 @@ def main() -> None:
     L = read_history_steps_from_manifest(train_man)
     normalizer = TargetNormalizer.from_train(train_man["y"].astype(float).to_numpy())
 
-    ground = pd.read_parquet(GROUND_DIR / f"ground_10min_utc_{args.site}.parquet")
+    ground = pd.read_parquet(paths.ground_parquet(args.site))
     baseline_test = eval_persistence(test_man, ground, args.day_threshold)
     print(f"  Persistence test RMSE_day={baseline_test['rmse_day']:.1f}")
 

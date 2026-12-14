@@ -24,14 +24,12 @@ Usage:  .venv/bin/python scripts/uq/variance_net_validation.py
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn as nn
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
+
 from solar_uq.variance_net import gamma_nll_loss, gamma_params, aleatoric_variance
 
 import argparse

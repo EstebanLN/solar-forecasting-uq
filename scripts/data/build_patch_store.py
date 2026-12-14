@@ -27,11 +27,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from solar_uq import paths
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-MCMIPF_ROOT  = PROJECT_ROOT / "data" / "goes16_mcmipf"
-MANIFESTS    = PROJECT_ROOT / "data" / "datasets" / "manifest_v1"
-OUT_ROOT     = PROJECT_ROOT / "data" / "patches_v1"
+MCMIPF_ROOT  = paths.GOES_MCMIPF
+MANIFESTS    = paths.MANIFESTS
+OUT_ROOT     = paths.PATCHES
 
 # Hours the store every published run trained on does NOT contain, although their
 # source files exist and read fine. Whatever skipped them when the store was built

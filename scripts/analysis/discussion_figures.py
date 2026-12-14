@@ -28,21 +28,20 @@ Usage (from project root):
 """
 from __future__ import annotations
 
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from solar_uq import paths
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-FIGURES_DIR = PROJECT_ROOT / "results" / "figures"
+FIGURES_DIR = paths.FIGURES
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
 GROUND_FILES = {
-    "elpaso": PROJECT_ROOT / "data" / "ground_aligned" / "ground_10min_utc_elpaso.parquet",
-    "uniandes": PROJECT_ROOT / "data" / "ground_aligned" / "ground_10min_utc_uniandes.parquet",
+    "elpaso": paths.ground_parquet("elpaso"),
+    "uniandes": paths.ground_parquet("uniandes"),
 }
 SITE_LABELS = {"elpaso": "El Paso (César)", "uniandes": "Uniandes (Bogotá)"}
 SITE_COLORS = {"elpaso": "#0072B2", "uniandes": "#D55E00"}
@@ -167,8 +166,8 @@ def fig_patch_snapshot(channel: int = 1) -> None:
     # the original timestamps (03 UTC elpaso, 07 UTC uniandes) were both
     # local nighttime and produced a degenerate, non-illustrative image.
     examples = {
-        "elpaso": PROJECT_ROOT / "data/patches_v1/elpaso/P16/2024/02/20240202_16_patch.npz",
-        "uniandes": PROJECT_ROOT / "data/patches_v1/uniandes/P16/2025/02/20250227_16_patch.npz",
+        "elpaso": paths.PATCHES / "elpaso/P16/2024/02/20240202_16_patch.npz",
+        "uniandes": paths.PATCHES / "uniandes/P16/2025/02/20250227_16_patch.npz",
     }
     fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.2))
     for ax, site in zip(axes, ("elpaso", "uniandes")):

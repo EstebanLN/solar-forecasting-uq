@@ -19,22 +19,19 @@ import gc
 import itertools
 import sys
 import time
-from pathlib import Path
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 import warnings
+from solar_uq import paths
 warnings.filterwarnings("ignore")
 
 SITE = sys.argv[1] if len(sys.argv) > 1 else "elpaso"
 
-GROUND_DIR   = PROJECT_ROOT / "data" / "ground_aligned"
-MANIFEST_DIR = PROJECT_ROOT / "data" / "datasets" / "manifest_v1"
-RESULTS_DIR  = PROJECT_ROOT / "results"
+MANIFEST_DIR = paths.MANIFESTS
+RESULTS_DIR  = paths.RESULTS
 RESULTS_DIR.mkdir(exist_ok=True)
 OUT_CSV = RESULTS_DIR / f"sarima_grid_search_{SITE}.csv"
 
@@ -51,7 +48,7 @@ def release_memory() -> None:
 
 
 print(f"Site: {SITE}")
-ground = pd.read_parquet(GROUND_DIR / f"ground_10min_utc_{SITE}.parquet")
+ground = pd.read_parquet(paths.ground_parquet(SITE))
 ghi_hourly = ground["ghi"].resample("1h").mean().dropna()
 
 man_dir = MANIFEST_DIR / SITE / "h1"

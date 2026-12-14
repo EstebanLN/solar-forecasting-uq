@@ -21,12 +21,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from solar_uq import paths
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-META         = PROJECT_ROOT / "data" / "metadata" / "site_center_pix_256.json"
-MCMIPF_ROOT  = PROJECT_ROOT / "data" / "goes16_mcmipf"
-PATCHES_ROOT = PROJECT_ROOT / "data" / "patches_v1"
-OUT_ROOT     = PROJECT_ROOT / "data" / "neighbor_pool_v1"
+META         = paths.SITE_CENTER_PIX
+MCMIPF_ROOT  = paths.GOES_MCMIPF
+PATCHES_ROOT = paths.PATCHES
+OUT_ROOT     = paths.NEIGHBOR_POOL
 
 GRID  = 256
 PATCH = 16

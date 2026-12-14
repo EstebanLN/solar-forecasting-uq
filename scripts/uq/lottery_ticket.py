@@ -29,15 +29,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import pandas as pd
 import torch
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from solar_uq import paths
 from solar_uq import zoo
 from solar_uq.data import make_loader
 from solar_uq.input_std import InputStd, band_stats
@@ -126,7 +124,7 @@ def main():
     ts = pd.Timestamp.now("UTC").strftime("%Y%m%d_%H%M%S")
     H = int(round(args.hours_ahead * 6))
     family = f"{args.arch}_lottery" + ("_inputstd" if args.input_std else "")
-    out = PROJECT_ROOT / "runs" / family / f"{args.site}_H{H}_L{L}_P{args.patch}_seed{args.seed}_{ts}"
+    out = paths.RUNS / family / f"{args.site}_H{H}_L{L}_P{args.patch}_seed{args.seed}_{ts}"
     out.mkdir(parents=True, exist_ok=True)
     print(f"\nLOTTERY TICKET | {args.arch} {args.site} h{args.hours_ahead} seed{args.seed} dev={dev}")
     print(f"  parametros: {n_total:,} total, {n_prunable:,} podables | {args.rounds} rondas al {args.prune_frac:.0%}"

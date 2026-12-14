@@ -38,10 +38,8 @@ import numpy as np
 import pandas as pd
 import torch
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-import sys
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from solar_uq import paths
 from solar_uq.data import (
     GraphSeqDataset, PatchSeqDataset, TargetNormalizer,
     make_loader, preload_patch_cache, read_history_steps_from_manifest,
@@ -131,7 +129,7 @@ def main() -> None:
     args = p.parse_args()
 
     cfg = SAT_ONLY_RUNS[args.arch]
-    OPTUNA_ROOT = PROJECT_ROOT / "runs" / cfg[args.optuna_version]
+    OPTUNA_ROOT = paths.RUNS / cfg[args.optuna_version]
 
     if args.list:
         rows = sorted((r for r in scan_runs(OPTUNA_ROOT) if r[0]),
@@ -177,10 +175,9 @@ def main() -> None:
           f"h={args.hours_ahead} seed={args.seed} device={DEVICE}")
     print(f"  tuned dropout = {dropout} | T = {args.n_passes} passes")
 
-    DATASET_ROOT = PROJECT_ROOT / "data" / "datasets" / "manifest_v1"
-    GROUND_DIR   = PROJECT_ROOT / "data" / "ground_aligned"
-    PATCHES_ROOT = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
-    OUT_ROOT = Path(args.runs_root) if args.runs_root else PROJECT_ROOT / "runs" / f"{args.arch}_mc_dropout"
+    DATASET_ROOT = paths.MANIFESTS
+    PATCHES_ROOT = paths.patch_dir(args.site, args.patch)
+    OUT_ROOT = Path(args.runs_root) if args.runs_root else paths.RUNS / f"{args.arch}_mc_dropout"
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
     SITE_DIR = DATASET_ROOT / args.site / f"h{args.hours_ahead}"
     assert SITE_DIR.exists() and PATCHES_ROOT.exists()
@@ -194,7 +191,7 @@ def main() -> None:
     L = read_history_steps_from_manifest(train_man)
     normalizer = TargetNormalizer.from_train(train_man["y"].astype(float).to_numpy())
 
-    ground = pd.read_parquet(GROUND_DIR / f"ground_10min_utc_{args.site}.parquet")
+    ground = pd.read_parquet(paths.ground_parquet(args.site))
     baseline_test = eval_persistence(test_man, ground, args.day_threshold)
     print(f"  persistence test RMSE_day={baseline_test['rmse_day']:.1f}")
 

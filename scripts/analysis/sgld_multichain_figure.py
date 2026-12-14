@@ -13,18 +13,19 @@ distinct line style (required secondary encoding).
 Usage:  .venv/bin/python scripts/analysis/sgld_multichain_figure.py
 Outputs in results/figures/:  sgld_predictions.png, sgld_rhat_ess.png, sgld_rmse.png
 """
-import glob, json, sys
+import glob, json
 from pathlib import Path
 import numpy as np
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+
+from solar_uq import paths
 from solar_uq.mcmc_diag import split_rhat, ess_bulk
 
-OUT = ROOT / "results" / "figures"
+OUT = paths.FIGURES
 OUT.mkdir(parents=True, exist_ok=True)
-run = sorted(glob.glob(str(ROOT / "runs" / "graphsage_sgld_multichain" / "*") + "/"))[-1]
+run = sorted(glob.glob(str(paths.RUNS / "graphsage_sgld_multichain" / "*") + "/"))[-1]
 meta = json.load(open(run + "meta.json")); summ = json.load(open(run + "summary.json"))
 BURN = summ["protocol"]["burn_in"]; PERS = meta["persistence_val_rmse_day"]
 chains = [np.load(f) for f in sorted(glob.glob(run + "chain_*.npz"))]

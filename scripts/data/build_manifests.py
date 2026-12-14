@@ -19,21 +19,16 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 import time
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
+from solar_uq import paths
 
 # ---------------------------------------------------------------------------
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
-
-GROUND_DIR   = PROJECT_ROOT / "data" / "ground_aligned"
-MCMIPF_ROOT  = PROJECT_ROOT / "data" / "goes16_mcmipf"
-META_PATH    = PROJECT_ROOT / "data" / "metadata" / "site_center_pix_256.json"
-OUT_ROOT     = PROJECT_ROOT / "data" / "datasets" / "manifest_v1"
+MCMIPF_ROOT  = paths.GOES_MCMIPF
+META_PATH    = paths.SITE_CENTER_PIX
+OUT_ROOT     = paths.MANIFESTS
 
 FREQ_MIN = 10
 HIST_HOURS = 4
@@ -196,7 +191,7 @@ def main() -> None:
     print(f"{len(covered):,} timestamps indexed in {time.time()-t0:.1f}s\n")
 
     for site in args.sites:
-        ground_path = GROUND_DIR / f"ground_10min_utc_{site}.parquet"
+        ground_path = paths.ground_parquet(site)
         ground = pd.read_parquet(ground_path)
         assert "ghi" in ground.columns and str(ground.index.tz) == "UTC"
 

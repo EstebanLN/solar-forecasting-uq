@@ -26,11 +26,12 @@ from __future__ import annotations
 import argparse, json, time
 from pathlib import Path
 
-import numpy as np, pandas as pd, torch, torch.nn as nn
+import pandas as pd
+import torch
+import torch.nn as nn
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-import sys
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
+
+from solar_uq import paths
 from solar_uq.data import (GraphSeqDataset, PatchSeqDataset, TargetNormalizer,
                            make_loader, preload_patch_cache, read_history_steps_from_manifest)
 from solar_uq.metrics import eval_persistence
@@ -96,11 +97,11 @@ def main():
 
     cfg = SAT_ONLY_RUNS[args.arch]; dev = args.device
     horizon = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
-    SITE_DIR = PROJECT_ROOT / "data" / "datasets" / "manifest_v1" / args.site / f"h{args.hours_ahead}"
-    PATCHES = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
+    SITE_DIR = paths.manifest_dir(args.site, args.hours_ahead)
+    PATCHES = paths.patch_dir(args.site, args.patch)
     preload_patch_cache(PATCHES)
 
-    bp, found = find_optuna_best_params(PROJECT_ROOT / "runs" / cfg[args.optuna_version],
+    bp, found = find_optuna_best_params(paths.RUNS / cfg[args.optuna_version],
                                         args.site, horizon, args.seed)
     ckpt = args.warm_start_ckpt or found
     if not ckpt or not Path(ckpt).exists():
@@ -110,7 +111,7 @@ def main():
     val_man = pd.read_parquet(SITE_DIR / "manifest_val.parquet")
     L = read_history_steps_from_manifest(train_man)
     normalizer = TargetNormalizer.from_train(train_man["y"].astype(float).to_numpy())
-    ground = pd.read_parquet(PROJECT_ROOT / "data" / "ground_aligned" / f"ground_10min_utc_{args.site}.parquet")
+    ground = pd.read_parquet(paths.ground_parquet(args.site))
     pers = eval_persistence(val_man, ground, args.day_threshold)["rmse_day"]
 
     DS = GraphSeqDataset if cfg["dataset"] == "graph" else PatchSeqDataset
@@ -152,7 +153,7 @@ def main():
             print(f"  {prior:9.4g} {lr:9.1e} {v:11.1f} {ratio:7.2f}  "
                   f"{'CONTAINED' if ok else 'diverged'}")
 
-    out = PROJECT_ROOT / "runs" / f"{args.arch}_sgld_screen"
+    out = paths.RUNS / f"{args.arch}_sgld_screen"
     out.mkdir(parents=True, exist_ok=True)
     f = out / f"{args.site}_h{args.hours_ahead}_seed{args.seed}_ep{args.epochs}.json"
     f.write_text(json.dumps({"arch": args.arch, "site": args.site,

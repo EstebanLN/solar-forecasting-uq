@@ -18,18 +18,17 @@ import json
 from pathlib import Path
 from typing import Optional
 
-import numpy as np
 import pandas as pd
 import torch
 
+from solar_uq import paths
 from solar_uq.data import (
     GraphSeqDataset, NeighborPoolDataset, PatchSeqDataset, TargetNormalizer,
-    preload_patch_cache, preload_pool_cache, read_history_steps_from_manifest,
+    preload_patch_cache, read_history_steps_from_manifest,
 )
 from solar_uq.loaders import FusionGraphSeqDataset, FusionPatchSeqDataset
 from solar_uq.metrics import eval_persistence
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 ARCHS = {
     "mlp":              dict(runs="mlp_optuna",               two_input=False),
@@ -77,7 +76,7 @@ def canonical_run(arch: str, site: str, hours: int, seed: int) -> dict:
     not require a checkpoint: several cells lost theirs, and a tool that can
     retrain from best_params should still be able to use them.
     """
-    root = PROJECT_ROOT / "runs" / ARCHS[arch]["runs"]
+    root = paths.RUNS / ARCHS[arch]["runs"]
     best = None
     for d in sorted(root.iterdir()) if root.exists() else []:
         if d.name.startswith("_") or not (d / "summary.json").is_file():
@@ -105,9 +104,9 @@ def canonical_run(arch: str, site: str, hours: int, seed: int) -> dict:
 def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
                k_neighbors: int = 8, day_threshold: float = 20.0) -> dict:
     """Datasets, normaliser and persistence baselines, built as the tuning scripts do."""
-    site_dir = PROJECT_ROOT / "data" / "datasets" / "manifest_v1" / site / f"h{hours}"
-    patches = PROJECT_ROOT / "data" / "patches_v1" / site / f"P{patch}"
-    ground_path = PROJECT_ROOT / "data" / "ground_aligned" / f"ground_10min_utc_{site}.parquet"
+    site_dir = paths.manifest_dir(site, hours)
+    patches = paths.patch_dir(site, patch)
+    ground_path = paths.ground_parquet(site)
     preload_patch_cache(patches)
     mans = {k: pd.read_parquet(site_dir / f"manifest_{k}.parquet") for k in ("train", "val", "test")}
     L = read_history_steps_from_manifest(mans["train"])
@@ -121,7 +120,7 @@ def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
         DS = FusionGraphSeqDataset if arch == "fusion_graphsage" else FusionPatchSeqDataset
         mk = lambda m: DS(m, patches, normalizer, ground_path, tab_stats=tab_stats)
     elif arch == "convgraph":
-        pool = PROJECT_ROOT / "data" / "neighbor_pool_v1" / site
+        pool = paths.neighbor_pool_dir(site)
         mk = lambda m: NeighborPoolDataset(m, patches, pool, normalizer, k_neighbors=k_neighbors)
     elif arch == "graphsage":
         mk = lambda m: GraphSeqDataset(m, patches, normalizer)

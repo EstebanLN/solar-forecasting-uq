@@ -38,10 +38,8 @@ import numpy as np
 import pandas as pd
 import torch
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-import sys
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from solar_uq import paths
 from solar_uq.data import (
     GraphSeqDataset, PatchSeqDataset, TargetNormalizer,
     make_loader, preload_patch_cache, read_history_steps_from_manifest,
@@ -186,10 +184,10 @@ def main():
     cfg = SAT_ONLY_RUNS[args.arch]
     horizon = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
     DEV = args.device
-    OPTUNA_ROOT = PROJECT_ROOT / "runs" / cfg[args.optuna_version]
-    VAR_ROOT = Path(args.variance_root) if args.variance_root else PROJECT_ROOT / "runs" / f"{cfg['runs_dir']}_variance" \
-        if "runs_dir" in cfg else PROJECT_ROOT / "runs" / f"{args.arch}_lstm_variance"
-    OUT_ROOT = Path(args.runs_root) if args.runs_root else PROJECT_ROOT / "runs" / f"{args.arch}_combined_uq"
+    OPTUNA_ROOT = paths.RUNS / cfg[args.optuna_version]
+    VAR_ROOT = Path(args.variance_root) if args.variance_root else paths.RUNS / f"{cfg['runs_dir']}_variance" \
+        if "runs_dir" in cfg else paths.RUNS / f"{args.arch}_lstm_variance"
+    OUT_ROOT = Path(args.runs_root) if args.runs_root else paths.RUNS / f"{args.arch}_combined_uq"
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
 
     print(f"\nCOMBINED UQ | {args.arch} {args.site} h{args.hours_ahead} optuna={args.optuna_version} dev={DEV}")
@@ -205,8 +203,8 @@ def main():
     seeds = sorted(members)
     print(f"  ensemble members: {seeds}")
 
-    SITE_DIR = PROJECT_ROOT / "data" / "datasets" / "manifest_v1" / args.site / f"h{args.hours_ahead}"
-    PATCHES = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
+    SITE_DIR = paths.manifest_dir(args.site, args.hours_ahead)
+    PATCHES = paths.patch_dir(args.site, args.patch)
     preload_patch_cache(PATCHES)
     meta = json.loads((SITE_DIR / "dataset_meta.json").read_text())
     H = int(meta["horizon_steps"])
@@ -214,7 +212,7 @@ def main():
     test_man = pd.read_parquet(SITE_DIR / "manifest_test.parquet")
     L = read_history_steps_from_manifest(train_man)
     normalizer = TargetNormalizer.from_train(train_man["y"].astype(float).to_numpy())
-    ground = pd.read_parquet(PROJECT_ROOT / "data" / "ground_aligned" / f"ground_10min_utc_{args.site}.parquet")
+    ground = pd.read_parquet(paths.ground_parquet(args.site))
     base = eval_persistence(test_man, ground, args.day_threshold)
 
     DS = GraphSeqDataset if cfg["dataset"] == "graph" else PatchSeqDataset

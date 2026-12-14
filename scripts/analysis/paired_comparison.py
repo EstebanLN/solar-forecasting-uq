@@ -28,14 +28,15 @@ difference survives other weather, not other training seeds.
 """
 from __future__ import annotations
 
-import argparse, json, sys, warnings
+import argparse, json, warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+
+from solar_uq import paths
 from solar_uq.baselines import sarima as sarima_lib
 from solar_uq.metrics import metrics_from_arrays
 from solar_uq.run_select import REPORT_SEEDS as SEEDS
@@ -43,13 +44,13 @@ CELLS = [(s, h) for s in ("elpaso", "uniandes") for h in (1, 3, 6)]
 FAMS = {"surface": "surface_only", "fusion_resnet": "fusion_resnet_lstm",
         "fusion_graphsage": "fusion_graphsage_lstm", "resnet": "resnet_lstm_optuna_v2",
         "graphsage": "graphsage_lstm_optuna_v2"}
-OUT = ROOT / "runs" / "paired_comparison"
+OUT = paths.RUNS / "paired_comparison"
 DAY, BLOCK, B = 20.0, 5, 10000
 
 
 def canonical(fam, site, h, seed):
     best = None
-    for f in (ROOT / "runs" / FAMS[fam]).glob("*/summary.json"):
+    for f in (paths.RUNS / FAMS[fam]).glob("*/summary.json"):
         if f.parent.name.startswith("_"):
             continue
         s = json.loads(f.read_text())
@@ -63,8 +64,8 @@ def canonical(fam, site, h, seed):
 
 
 def paths(site, h):
-    return (ROOT / f"data/datasets/manifest_v1/{site}/h{h}", ROOT / f"data/patches_v1/{site}/P16",
-            ROOT / f"data/ground_aligned/ground_10min_utc_{site}.parquet")
+    return (paths.manifest_dir(site, h), paths.patch_dir(site, 16),
+            paths.ground_parquet(site))
 
 
 def predict(fams):

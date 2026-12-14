@@ -16,8 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -26,11 +24,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 from matplotlib.patches import Patch
+from solar_uq import paths
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
-
-FIGURES_DIR = PROJECT_ROOT / "results" / "figures"
+FIGURES_DIR = paths.FIGURES
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
 # ── Colour palette (colour-blind friendly) ──────────────────────────────────
@@ -76,7 +72,7 @@ plt.rcParams.update({
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
 def _load_summary() -> pd.DataFrame:
-    path = PROJECT_ROOT / "results" / "summary.csv"
+    path = paths.RESULTS / "summary.csv"
     df = pd.read_csv(path)
     # Site-specific provenance, matching Table tab:main: the Uniandes
     # deep-learning rows come from the v1 Optuna study, while El Paso,
@@ -243,7 +239,7 @@ def fig_timeseries() -> None:
     # ground truth (v2 Optuna study, tuned distance-weighted k-NN graph). This
     # supersedes the pre-fix v1 fixed-graph run used before the timestamp-bug
     # correction (see results.tex note); skill_day = 0.609.
-    RUN_DIR = PROJECT_ROOT / "runs" / "graphsage_lstm_optuna_v2" / \
+    RUN_DIR = paths.RUNS / "graphsage_lstm_optuna_v2" / \
               "elpaso_H36_L24_P16_seed42_20260807_160708"
     assert RUN_DIR.exists(), f"Run dir not found: {RUN_DIR}"
 
@@ -281,8 +277,8 @@ def fig_timeseries() -> None:
     model.eval()
     print(f"[fig3] Model loaded — {sum(p.numel() for p in model.parameters())/1e6:.3f}M params")
 
-    SITE_DIR     = PROJECT_ROOT / "data" / "datasets" / "manifest_v1" / "elpaso" / "h6"
-    PATCHES_ROOT = PROJECT_ROOT / "data" / "patches_v1" / "elpaso" / f"P{patch}"
+    SITE_DIR     = paths.manifest_dir("elpaso", 6)
+    PATCHES_ROOT = paths.patch_dir("elpaso", patch)
 
     test_man = pd.read_parquet(SITE_DIR / "manifest_test.parquet")
     L        = read_history_steps_from_manifest(test_man)
@@ -305,7 +301,7 @@ def fig_timeseries() -> None:
 
     # Also load persistence (y at t, compare to y at t+H in manifest)
     ground = pd.read_parquet(
-        PROJECT_ROOT / "data" / "ground_aligned" / "ground_10min_utc_elpaso.parquet"
+        paths.ground_parquet("elpaso")
     )
     # Persistence: GHI(t) for t_target — that is GHI(t_label)
     gidx = pd.to_datetime(ground.index)

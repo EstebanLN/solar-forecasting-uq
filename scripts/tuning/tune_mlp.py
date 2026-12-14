@@ -25,7 +25,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -35,9 +34,8 @@ import optuna
 
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from solar_uq import paths
 from solar_uq.data import (
     TargetNormalizer,
     PatchSeqDataset,
@@ -141,15 +139,14 @@ def make_objective(
 def main() -> None:
     args = parse_args()
 
-    DATASET_ROOT = PROJECT_ROOT / "data" / "datasets" / "manifest_v1"
-    GROUND_DIR   = PROJECT_ROOT / "data" / "ground_aligned"
-    RUNS_ROOT    = Path(args.runs_root) if args.runs_root else PROJECT_ROOT / "runs" / "mlp_optuna"
+    DATASET_ROOT = paths.MANIFESTS
+    RUNS_ROOT    = Path(args.runs_root) if args.runs_root else paths.RUNS / "mlp_optuna"
     RUNS_ROOT.mkdir(parents=True, exist_ok=True)
 
     SITE_DIR = DATASET_ROOT / args.site / f"h{args.hours_ahead}"
     assert SITE_DIR.exists(), f"Missing dataset dir: {SITE_DIR}"
 
-    PATCHES_ROOT = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
+    PATCHES_ROOT = paths.patch_dir(args.site, args.patch)
     assert PATCHES_ROOT.exists(), f"Missing patch store: {PATCHES_ROOT}"
     preload_patch_cache(PATCHES_ROOT)
 
@@ -178,7 +175,7 @@ def main() -> None:
 
     seed_everything(args.seed)
 
-    ground_path = GROUND_DIR / f"ground_10min_utc_{args.site}.parquet"
+    ground_path = paths.ground_parquet(args.site)
     ground = pd.read_parquet(ground_path)
     baseline_train = eval_persistence(train_man, ground, args.day_threshold)
     baseline_val   = eval_persistence(val_man,   ground, args.day_threshold)

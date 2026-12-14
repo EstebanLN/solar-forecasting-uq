@@ -10,13 +10,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 import numpy as np
+from solar_uq import paths
 
 ROOT = Path(__file__).resolve().parents[2]
 
 def main():
     sites = sys.argv[1:] or ["elpaso", "uniandes"]
     for site in sites:
-        root = ROOT / "data" / "neighbor_pool_v1" / site
+        root = paths.neighbor_pool_dir(site)
         files = sorted(root.rglob("*_neighpool.npz"))
         conv = skip = 0
         for f in files:

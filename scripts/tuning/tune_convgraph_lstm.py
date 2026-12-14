@@ -13,20 +13,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import torch
 import optuna
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from solar_uq import paths
 from solar_uq.data import (
     NeighborPoolDataset, TargetNormalizer, make_loader,
-    preload_patch_cache, preload_pool_cache, read_history_steps_from_manifest,
+    preload_patch_cache, read_history_steps_from_manifest,
 )
 from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.models.convgraph_lstm import ConvGraphLSTM
@@ -107,12 +105,11 @@ def main() -> None:
     seed_everything(args.seed)
 
     H = args.hours_ahead * 60 // FREQ_MIN
-    DATASET_ROOT = PROJECT_ROOT / "data" / "datasets" / "manifest_v1"
-    GROUND_DIR   = PROJECT_ROOT / "data" / "ground_aligned"
+    DATASET_ROOT = paths.MANIFESTS
     SITE_DIR     = DATASET_ROOT / args.site / f"h{args.hours_ahead}"
-    PATCHES_ROOT = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
-    POOL_ROOT    = Path(args.pool_root) if args.pool_root else PROJECT_ROOT / "data" / "neighbor_pool_v1" / args.site
-    RUNS_ROOT    = Path(args.runs_root) if args.runs_root else PROJECT_ROOT / "runs" / "convgraph_lstm"
+    PATCHES_ROOT = paths.patch_dir(args.site, args.patch)
+    POOL_ROOT    = Path(args.pool_root) if args.pool_root else paths.neighbor_pool_dir(args.site)
+    RUNS_ROOT    = Path(args.runs_root) if args.runs_root else paths.RUNS / "convgraph_lstm"
     assert SITE_DIR.exists(), f"Missing dataset dir: {SITE_DIR}"
     assert PATCHES_ROOT.exists(), f"Missing patch store: {PATCHES_ROOT}"
     assert POOL_ROOT.exists(), f"Missing neighbour pool: {POOL_ROOT} (run scripts/data/build_neighbor_pool.py)"
@@ -133,7 +130,7 @@ def main() -> None:
           f"K={args.k_neighbors} | H={H} L={L} | n_trials={args.n_trials}")
 
     normalizer = TargetNormalizer.from_train(train_man["y"].astype(float).to_numpy())
-    ground = pd.read_parquet(GROUND_DIR / f"ground_10min_utc_{args.site}.parquet")
+    ground = pd.read_parquet(paths.ground_parquet(args.site))
     baseline_val  = eval_persistence(val_man,  ground, args.day_threshold)
     baseline_test = eval_persistence(test_man, ground, args.day_threshold)
     print(f"  Persistence test RMSE_day={baseline_test['rmse_day']:.1f}")
@@ -146,7 +143,7 @@ def main() -> None:
     STUDY = f"convgraph_lstm_{args.site}_h{args.hours_ahead}_s{args.seed}_P{args.patch}"
     if args.debug:  # never resume (or pollute) the real study from a smoke run
         STUDY += "_debug"
-    storage_dir = PROJECT_ROOT / "runs" / "optuna_storage"; storage_dir.mkdir(parents=True, exist_ok=True)
+    storage_dir = paths.OPTUNA_STORAGE; storage_dir.mkdir(parents=True, exist_ok=True)
     storage_url = f"sqlite:///{storage_dir / (STUDY + '.db')}"
     study = optuna.create_study(
         study_name=STUDY, storage=storage_url, load_if_exists=True,

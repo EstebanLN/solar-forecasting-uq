@@ -16,12 +16,9 @@ Every test builds its own fixture on disk; none reads the real runs/ tree.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
-import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from solar_uq.run_select import best_members, pick_best, scan_cell_runs  # noqa: E402
 
 

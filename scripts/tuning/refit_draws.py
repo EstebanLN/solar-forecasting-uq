@@ -44,7 +44,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -52,8 +51,8 @@ import pandas as pd
 import torch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from solar_uq import paths
 from solar_uq.data import (
     TargetNormalizer,
     PatchSeqDataset,
@@ -118,7 +117,7 @@ def source_runs(family: str) -> list[dict]:
     run_select requires the checkpoint to be on disk and several cells have lost
     theirs — those are exactly the cells that need a draw most.
     """
-    root = PROJECT_ROOT / "runs" / family
+    root = paths.RUNS / family
     by_cell: dict[tuple, dict] = {}
     tally: dict[tuple, tuple[int, int]] = {}   # celda -> (n_corridas, draws declarados)
     if not root.exists():
@@ -186,11 +185,10 @@ def refit_cell(args, cfg: dict, rec: dict) -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     use_amp = (device == "cuda")
 
-    DATASET_ROOT = PROJECT_ROOT / "data" / "datasets" / "manifest_v1"
-    GROUND_DIR = PROJECT_ROOT / "data" / "ground_aligned"
-    RUNS_ROOT = PROJECT_ROOT / "runs" / args.family
+    DATASET_ROOT = paths.MANIFESTS
+    RUNS_ROOT = paths.RUNS / args.family
     SITE_DIR = DATASET_ROOT / site / f"h{hours}"
-    PATCHES_ROOT = PROJECT_ROOT / "data" / "patches_v1" / site / f"P{args.patch}"
+    PATCHES_ROOT = paths.patch_dir(site, args.patch)
     assert SITE_DIR.exists(), f"missing dataset dir: {SITE_DIR}"
     assert PATCHES_ROOT.exists(), f"missing patch store: {PATCHES_ROOT}"
 
@@ -215,7 +213,7 @@ def refit_cell(args, cfg: dict, rec: dict) -> None:
     L = read_history_steps_from_manifest(train_man)
 
     seed_everything(seed)
-    ground_path = GROUND_DIR / f"ground_10min_utc_{site}.parquet"
+    ground_path = paths.ground_parquet(site)
     ground = pd.read_parquet(ground_path)
     baseline_train = eval_persistence(train_man, ground, args.day_threshold)
     baseline_val = eval_persistence(val_man, ground, args.day_threshold)
@@ -227,7 +225,7 @@ def refit_cell(args, cfg: dict, rec: dict) -> None:
     d_tab = 0
     surface_path = None
     if fusion:
-        surface_path = GROUND_DIR / f"ground_10min_utc_{site}.parquet"
+        surface_path = paths.ground_parquet(site)
         tab_stats = FusionPatchSeqDataset.compute_tab_stats(
             train_man, PATCHES_ROOT, normalizer, surface_path, n_samples=5_000, seed=seed)
         d_tab = tab_stats["d_tab"]

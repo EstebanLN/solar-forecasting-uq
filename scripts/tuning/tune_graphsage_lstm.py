@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -35,9 +34,8 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 # ------------------------------------------------------------------
 # Resolve project root and add src/ to path
 # ------------------------------------------------------------------
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
+from solar_uq import paths
 from solar_uq.data import (
     TargetNormalizer,
     GraphSeqDataset,
@@ -45,11 +43,10 @@ from solar_uq.data import (
     preload_patch_cache,
     read_history_steps_from_manifest,
 )
-from solar_uq.loaders import FusionGraphSeqDataset, FusionPatchSeqDataset, n_tab_features
+from solar_uq.loaders import FusionGraphSeqDataset, FusionPatchSeqDataset
 from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.models.graphsage_lstm import (
     GraphSAGE_LSTM,
-    build_edge_index_8n,
     build_weighted_knn_edge_index,
 )
 from solar_uq.models.fusion.fusion_graphsage_lstm import FusionGraphSAGE_LSTM
@@ -209,16 +206,15 @@ def main() -> None:
     args = parse_args()
 
     # Directories
-    DATASET_ROOT = PROJECT_ROOT / "data" / "datasets" / "manifest_v1"
-    GROUND_DIR   = PROJECT_ROOT / "data" / "ground_aligned"
+    DATASET_ROOT = paths.MANIFESTS
     default_runs = "fusion_graphsage_lstm" if args.fusion else "graphsage_lstm_optuna"
-    RUNS_ROOT    = Path(args.runs_root) if args.runs_root else PROJECT_ROOT / "runs" / default_runs
+    RUNS_ROOT    = Path(args.runs_root) if args.runs_root else paths.RUNS / default_runs
     RUNS_ROOT.mkdir(parents=True, exist_ok=True)
 
     SITE_DIR = DATASET_ROOT / args.site / f"h{args.hours_ahead}"
     assert SITE_DIR.exists(), f"Missing dataset dir: {SITE_DIR}"
 
-    PATCHES_ROOT = PROJECT_ROOT / "data" / "patches_v1" / args.site / f"P{args.patch}"
+    PATCHES_ROOT = paths.patch_dir(args.site, args.patch)
     assert PATCHES_ROOT.exists(), f"Missing patch store: {PATCHES_ROOT}"
     preload_patch_cache(PATCHES_ROOT)
 
@@ -250,7 +246,7 @@ def main() -> None:
     seed_everything(args.seed)
 
     # Ground truth & persistence baseline
-    ground_path = GROUND_DIR / f"ground_10min_utc_{args.site}.parquet"
+    ground_path = paths.ground_parquet(args.site)
     ground = pd.read_parquet(ground_path)
     baseline_train = eval_persistence(train_man, ground, args.day_threshold)
     baseline_val   = eval_persistence(val_man,   ground, args.day_threshold)
@@ -266,7 +262,7 @@ def main() -> None:
 
     if args.fusion:
         if args.surface_parquet is None:
-            surface_path = PROJECT_ROOT / "data" / "ground_aligned" / f"ground_10min_utc_{args.site}.parquet"
+            surface_path = paths.ground_parquet(args.site)
         else:
             surface_path = Path(args.surface_parquet)
         assert surface_path.exists(), f"Missing surface parquet: {surface_path}"
@@ -295,7 +291,7 @@ def main() -> None:
     STUDY_NAME = f"{prefix}_{args.site}_h{args.hours_ahead}_s{args.seed}_P{args.patch}"
     if args.debug:  # never resume (or pollute) the real study from a smoke run
         STUDY_NAME += "_debug"
-    storage_dir = PROJECT_ROOT / "runs" / "optuna_storage"
+    storage_dir = paths.OPTUNA_STORAGE
     storage_dir.mkdir(parents=True, exist_ok=True)
     storage_url = f"sqlite:///{storage_dir / (STUDY_NAME + '.db')}"
     study = optuna.create_study(

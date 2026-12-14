@@ -36,12 +36,12 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 from collections import defaultdict
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
+
+from solar_uq import paths
 from solar_uq.run_select import REPORT_SEEDS, pick_best, scan_cell_runs  # noqa: E402
 
 # Variance nets written before this date fit the residual in physical units.
@@ -117,7 +117,7 @@ def audit_optuna(optuna_root: Path) -> dict:
 
 
 def audit_variance(canon: dict) -> None:
-    root = PROJECT_ROOT / "runs" / "resnet_lstm_variance"
+    root = paths.RUNS / "resnet_lstm_variance"
     if not root.exists():
         return
     # Only the net combined_uq would actually SELECT matters, and find_variance_run takes
@@ -152,7 +152,7 @@ def audit_foreign_and_members(canon: dict) -> None:
     here = str(PROJECT_ROOT)
     for fam in ("resnet_lstm_sgld", "resnet_sgld_multichain", "resnet_deep_ensemble",
                 "resnet_combined_uq", "resnet_mc_dropout", "resnet_lstm_variance"):
-        root = PROJECT_ROOT / "runs" / fam
+        root = paths.RUNS / fam
         if not root.exists():
             continue
         for d in sorted(root.iterdir()):
@@ -181,7 +181,7 @@ def audit_stale_derived() -> None:
     """
     want = len(REPORT_SEEDS)
     for fam in ("resnet_deep_ensemble", "resnet_combined_uq"):
-        root = PROJECT_ROOT / "runs" / fam
+        root = paths.RUNS / fam
         if not root.exists():
             continue
         groups = defaultdict(list)
@@ -205,7 +205,7 @@ def audit_thin_derived(canon: dict) -> None:
         avail[(site, h)].add(seed)
     H_OF = {"H6": 1.0, "H18": 3.0, "H36": 6.0}
     for fam, key in (("resnet_deep_ensemble", "ensemble"), ("resnet_combined_uq", "ensemble_seeds")):
-        root = PROJECT_ROOT / "runs" / fam
+        root = paths.RUNS / fam
         if not root.exists():
             continue
         for d in sorted(root.iterdir()):
@@ -244,7 +244,7 @@ def audit_v2_coverage() -> None:
     the remaining gap explicit instead of relying on memory.
     """
     for fam in V2_FAMILIES:
-        root = PROJECT_ROOT / "runs" / fam
+        root = paths.RUNS / fam
         if not root.exists():
             continue
         have = defaultdict(set)
@@ -271,7 +271,7 @@ def audit_nested_runs() -> None:
     """runs/<family>/<run>/summary.json is depth 3; anything deeper is a copy of a
     run inside a run, unless it sits under a retired, underscore-prefixed group.
     Families grouped one level further, runs/sgld_protocol/<model>/<run>/, are depth 4."""
-    root = PROJECT_ROOT / "runs"
+    root = paths.RUNS
     if not root.exists():
         return
     grouped = {"sgld_protocol"}
@@ -352,7 +352,7 @@ def main() -> int:
     ap.add_argument("--quiet", action="store_true", help="Print only the summary counts")
     args = ap.parse_args()
 
-    canon = audit_optuna(PROJECT_ROOT / "runs" / args.optuna_root)
+    canon = audit_optuna(paths.RUNS / args.optuna_root)
     audit_variance(canon)
     audit_foreign_and_members(canon)
     audit_stale_derived()

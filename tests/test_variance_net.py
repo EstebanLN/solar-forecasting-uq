@@ -11,14 +11,9 @@ Gamma(alpha_true, lambda_true) recovers alpha_true and lambda_true.
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 
-import numpy as np
 import torch
 import torch.nn as nn
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from solar_uq.models.graphsage_lstm import GraphSAGE_LSTM, build_weighted_knn_edge_index
 from solar_uq.models.mlp import FlatMLP

@@ -29,9 +29,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pvlib
+from solar_uq import paths
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-GROUND = PROJECT_ROOT / "data" / "ground_aligned" / "ground_10min_utc_uniandes.parquet"
+GROUND = paths.ground_parquet("uniandes")
 
 UNIANDES = dict(latitude=4.602, longitude=-74.066, altitude=2600)
 CLEARSKY_MIN = 10.0     # W/m2: below this the ratio is numerically meaningless (night, twilight)

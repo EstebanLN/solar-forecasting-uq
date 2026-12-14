@@ -10,13 +10,7 @@ from __future__ import annotations
 import json
 import numpy as np
 import pandas as pd
-import pytest
 import torch
-from unittest.mock import patch, MagicMock
-
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from solar_uq.models.fusion.tabular_projector import TabularProjector
 from solar_uq.models.fusion.fusion_resnet_lstm import FusionResNetLSTM

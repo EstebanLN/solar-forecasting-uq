@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 import torch
 
+from solar_uq import paths
 from solar_uq.data import TargetNormalizer, preload_patch_cache
 from solar_uq.loaders.fusion_dataset import FusionGraphSeqDataset, FusionPatchSeqDataset
 
@@ -20,9 +21,9 @@ N = int(os.environ.get("FUSION_CACHE_TEST_N", "40"))
 
 
 def _setup(site, hours):
-    site_dir = ROOT / "data" / "datasets" / "manifest_v1" / site / f"h{hours}"
-    patches = ROOT / "data" / "patches_v1" / site / "P16"
-    surf = ROOT / "data" / "ground_aligned" / f"ground_10min_utc_{site}.parquet"
+    site_dir = paths.manifest_dir(site, hours)
+    patches = paths.patch_dir(site, 16)
+    surf = paths.ground_parquet(site)
     if not (site_dir.exists() and patches.exists() and surf.exists()):
         pytest.skip("real data not available")
     tr = pd.read_parquet(site_dir / "manifest_train.parquet")

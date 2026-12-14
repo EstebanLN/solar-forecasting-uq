@@ -34,14 +34,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 
 import numpy as np
 import torch
 
 import sys
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
+
+from solar_uq import paths
 from solar_uq.sgld import SGLD  # the SAME optimizer used for the predictive nets
 from solar_uq.mcmc_diag import split_rhat, ess_bulk
 
@@ -206,7 +205,7 @@ def run(args):
         fig.suptitle(f"Naive SGLD validation — {'PASS' if passed else 'FAIL'} "
                      f"(max R-hat {rhat.max():.3f}, min ESS {ess.min():.0f})", fontweight="bold")
         fig.tight_layout()
-        out_png = PROJECT_ROOT / "results" / "figures" / "sgld_naive_validation.png"
+        out_png = paths.FIGURES / "sgld_naive_validation.png"
         out_png.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(out_png, dpi=130, bbox_inches="tight")
         print(f"[fig] {out_png}")
@@ -229,7 +228,7 @@ def run(args):
         "verdict": {"pass": passed, "ok_rhat": ok_rhat, "ok_mean": ok_mean, "ok_sd": ok_sd},
         "bias_vs_step_sweep": sweep,
     }
-    out_json = PROJECT_ROOT / "runs" / "sgld_naive_validation.json"
+    out_json = paths.RUNS / "sgld_naive_validation.json"
     out_json.write_text(json.dumps(summary, indent=2))
     print(f"[json] {out_json}")
     return passed
