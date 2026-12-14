@@ -19,7 +19,6 @@ import pandas as pd
 import torch
 import optuna
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 from solar_uq import paths
 from solar_uq.data import (
@@ -207,7 +206,7 @@ def main() -> None:
         "optuna": {"n_trials": args.n_trials, "best_value": best.value, "best_params": bp},
         "best_model": {
             "arch": "SmallResNet(center) + per-neighbour ResNet -> GraphSAGE(K nodes) -> concat -> LSTM",
-            "best_ckpt_path": str(ckpt.relative_to(PROJECT_ROOT)),
+            "best_ckpt_path": paths.rel(ckpt),
             "final_test": final_test,
             "n_params": int(sum(p.numel() for p in best_model.parameters())),
         },

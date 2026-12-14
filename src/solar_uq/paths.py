@@ -3,6 +3,7 @@
 Paths resolve from the repository root, so the package must be installed in editable mode
 (``pip install -e .``) from a checkout that holds ``data/``.
 """
+import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -36,3 +37,19 @@ def ground_parquet(site: str) -> Path:
 
 def neighbor_pool_dir(site: str) -> Path:
     return NEIGHBOR_POOL / site
+
+
+def rel(path) -> str:
+    """How a summary records a path: relative to the repository root when it lies inside it,
+    so a run stays valid on any machine that holds the same tree."""
+    p = Path(os.path.abspath(path))
+    try:
+        return p.relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def resolve(recorded) -> Path:
+    """A path read back from a summary: relative paths are taken from the repository root."""
+    p = Path(recorded)
+    return p if p.is_absolute() else PROJECT_ROOT / p

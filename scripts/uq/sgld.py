@@ -364,14 +364,14 @@ def main() -> None:
         "day_threshold":  args.day_threshold,
         "optuna_source": {
             "version":    args.optuna_version,
-            "runs_root":  str(OPTUNA_ROOT),
+            "runs_root":  paths.rel(OPTUNA_ROOT),
             "best_params": best_params,
         },
         "data_paths": {
-            "site_dir":    str(SITE_DIR),
-            "patches_root": str(PATCHES_ROOT),
-            "ground_path": str(ground_path),
-            "run_dir":     str(RUN_DIR),
+            "site_dir":    paths.rel(SITE_DIR),
+            "patches_root": paths.rel(PATCHES_ROOT),
+            "ground_path": paths.rel(ground_path),
+            "run_dir":     paths.rel(RUN_DIR),
         },
         "temporal": {
             "freq_min":        FREQ_MIN,
@@ -397,7 +397,7 @@ def main() -> None:
         },
         "sgld": {
             "init":               "fresh" if args.fresh_init else "warm_start",
-            "warm_start_ckpt":    None if args.fresh_init else mean_ckpt_path,
+            "warm_start_ckpt":    None if args.fresh_init else paths.rel(mean_ckpt_path),
             "sgld_lr":            args.sgld_lr,
             "sgld_lr_final":      args.sgld_lr_final,
             "sgld_schedule":      args.sgld_schedule,

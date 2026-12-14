@@ -37,6 +37,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
+from . import paths
 from .data import TargetNormalizer
 from .metrics import metrics_from_arrays
 from .sgld import SGLD
@@ -175,8 +176,8 @@ def train_sgld(
                 },
                 ckpt_path,
             )
-            checkpoint_paths.append(str(ckpt_path))
-            entry["checkpoint_saved"] = str(ckpt_path)
+            checkpoint_paths.append(paths.rel(ckpt_path))
+            entry["checkpoint_saved"] = paths.rel(ckpt_path)
 
             # Running ensemble mean on val. Individual samples (val_rmse_day)
             # wander; the ensemble mean (ens_val_rmse_day) is what should

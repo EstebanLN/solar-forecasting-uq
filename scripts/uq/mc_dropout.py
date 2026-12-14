@@ -75,6 +75,7 @@ def scan_runs(runs_root: Path):
         if bp is None:
             continue
         ckpt = (meta.get("best_model") or {}).get("best_ckpt_path")
+        ckpt = str(paths.resolve(ckpt)) if ckpt else None
         yield (meta.get("site"), meta.get("temporal", {}).get("horizon_hours"),
                meta.get("seed"), dropout_of(bp),
                bool(ckpt) and Path(ckpt).exists(), bp, ckpt)

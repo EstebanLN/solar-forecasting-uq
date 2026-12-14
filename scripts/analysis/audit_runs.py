@@ -106,7 +106,7 @@ def audit_optuna(optuna_root: Path) -> dict:
                 add("DUP", f"{optuna_root.name} {site} h{h:g} seed {seed}: {len(rs)} runs -> {detail}")
             for d, m in rs:
                 ck = (m.get("best_model") or {}).get("best_ckpt_path")
-                if ck and not (PROJECT_ROOT / ck).exists() and not Path(ck).exists():
+                if ck and not paths.resolve(ck).exists():
                     add("DANGLING", f"{d.name}: best_ckpt_path missing on disk ({ck})")
         best = {r["seed"]: r for r in
                 [pick_best(scan_cell_runs(optuna_root, site, h, seed=s)) or {} for s in by_seed]
@@ -168,7 +168,7 @@ def audit_foreign_and_members(canon: dict) -> None:
                                f"machine ({', '.join(roots)}); the run is not reproducible here "
                                f"until its artefacts are synced and the paths made relative")
             for ck in (m.get("ensemble") or {}).get("member_ckpts", []) or []:
-                if not (PROJECT_ROOT / ck).exists() and not Path(ck).exists():
+                if not paths.resolve(ck).exists():
                     add("DANGLING", f"{fam}/{d.name}: member checkpoint missing ({ck})")
 
 

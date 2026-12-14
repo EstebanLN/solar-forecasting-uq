@@ -64,6 +64,7 @@ def find_seed_runs(runs_root: Path, site: str, horizon_hours: float) -> dict[int
             continue
         bp = meta.get("optuna", {}).get("best_params")
         ckpt = meta.get("best_model", {}).get("best_ckpt_path")
+        ckpt = str(paths.resolve(ckpt)) if ckpt else None
         seed = meta.get("seed")
         if bp is None or ckpt is None or not Path(ckpt).exists():
             continue
@@ -182,7 +183,7 @@ def main() -> None:
                      "horizon_hours": horizon_hours, "freq_min": FREQ_MIN},
         "spatial": {"grid_size": GRID, "patch": args.patch, "channels": 16},
         "ensemble": {"n_members": len(seeds), "seeds": seeds,
-                     "member_ckpts": [seed_runs[s][1] for s in seeds]},
+                     "member_ckpts": [paths.rel(seed_runs[s][1]) for s in seeds]},
         "baselines": {"persistence_test": baseline_test},
         "best_model": {"inference_method": "deep_ensemble_mean", "final_test": et},
     }

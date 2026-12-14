@@ -241,7 +241,7 @@ def main():
         # fitted on a different run of this seed its shapes will not match, so skip
         # it loudly instead of dying on a shape mismatch halfway through the grid.
         src = vmeta.get("source_mean_ckpt")
-        if src and Path(src).resolve() != Path(mck).resolve():
+        if src and paths.resolve(src).resolve() != paths.resolve(mck).resolve():
             print(f"  SKIP variance net for seed {s}: fitted on {Path(src).parent.name}, "
                   f"but the canonical member is {Path(mck).parent.name}. Retrain with "
                   f"scripts/uq/variance_net.py --site {args.site} --hours_ahead "

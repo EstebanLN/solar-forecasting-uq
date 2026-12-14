@@ -200,10 +200,10 @@ def main() -> None:
         "seed": args.seed,
         "debug": args.debug,
         "data_paths": {
-            "site_dir":    str(SITE_DIR),
-            "patches_root": str(PATCHES_ROOT),
-            "ground_path": str(ground_path),
-            "run_dir":     str(RUN_DIR),
+            "site_dir":    paths.rel(SITE_DIR),
+            "patches_root": paths.rel(PATCHES_ROOT),
+            "ground_path": paths.rel(ground_path),
+            "run_dir":     paths.rel(RUN_DIR),
         },
         "temporal": {
             "freq_min":        FREQ_MIN,
@@ -248,7 +248,7 @@ def main() -> None:
             "best_val_rmse_day":  out["best_val_rmse_day"],
             "train_seconds_total": out["train_seconds_total"],
             "n_params":           n_params,
-            "best_ckpt_path":     str(BEST_PATH),
+            "best_ckpt_path":     paths.rel(BEST_PATH),
             "final_val":          final_val,
             "final_test":         final_test,
         },

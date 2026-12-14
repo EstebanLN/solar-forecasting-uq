@@ -133,7 +133,7 @@ def main() -> None:
     print(f"\nLooking for Optuna run (with checkpoint) in: {OPTUNA_ROOT}")
     optuna_meta = find_optuna_run(OPTUNA_ROOT, args.site, horizon_hours, args.seed)
     best_params = optuna_meta["optuna"]["best_params"]
-    ckpt_path   = optuna_meta["best_model"]["best_ckpt_path"]
+    ckpt_path   = str(paths.resolve(optuna_meta["best_model"]["best_ckpt_path"]))
     print(f"  best_params: {best_params}")
     print(f"  mean-network checkpoint: {ckpt_path}")
 
@@ -291,7 +291,7 @@ def main() -> None:
         "site": args.site,
         "seed": args.seed,
         "horizon_hours": horizon_hours,
-        "source_mean_ckpt": ckpt_path,
+        "source_mean_ckpt": paths.rel(ckpt_path),
         "best_epoch": best_epoch,
         "train_seconds_total": time.time() - t_total,
         "test": {

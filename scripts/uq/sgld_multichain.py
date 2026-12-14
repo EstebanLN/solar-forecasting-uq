@@ -336,7 +336,7 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
                      "n_monitor": n_mon, "val_every": args.val_every,
                      "sgld_lr": args.sgld_lr, "sgld_lr_final": args.sgld_lr_final,
                      "sgld_schedule": args.sgld_schedule, "sgld_gamma": args.sgld_gamma,
-                     "warm_start_ckpt": mean_ckpt_path, "parallel": True,
+                     "warm_start_ckpt": paths.rel(mean_ckpt_path), "parallel": True,
                      "chain_data_order": bool(args.chain_data_order)}, "ticket": args.ticket,
         "lora": ({"rank": args.lora_rank, "n_last_linear": args.lora_layers,
                   "alpha": args.lora_alpha or args.lora_rank} if args.lora_rank > 0 else None),
@@ -460,7 +460,7 @@ def main():
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "meta.json").write_text(json.dumps({
         "persistence_val_rmse_day": baseline_val["rmse_day"], "n_monitor": n_mon,
-        "L": L, "H": H, "horizon_hours": horizon_hours, "warm_start_ckpt": mean_ckpt_path}))
+        "L": L, "H": H, "horizon_hours": horizon_hours, "warm_start_ckpt": paths.rel(mean_ckpt_path)}))
 
     # ---- parallel: run ONLY one chain, save its npz, exit ----
     if args.chain_only >= 0:

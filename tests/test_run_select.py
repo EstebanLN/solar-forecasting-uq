@@ -19,7 +19,8 @@ import json
 from pathlib import Path
 
 
-from solar_uq.run_select import best_members, pick_best, scan_cell_runs  # noqa: E402
+from solar_uq import paths
+from solar_uq.run_select import best_members, pick_best, scan_cell_runs
 
 
 def _run(root: Path, name: str, *, seed: int, site="elpaso", horizon=6.0,
@@ -120,6 +121,22 @@ def test_run_synced_from_the_other_machine_keeps_its_checkpoint(tmp_path):
     runs = scan_cell_runs(tmp_path, "elpaso", 6.0, seed=42)
     assert len(runs) == 1
     assert runs[0]["ckpt"] == str(d / "best_model.pt")
+
+
+def test_checkpoint_recorded_relative_to_the_repository_root(tmp_path, monkeypatch):
+    """Summaries record paths relative to the repository root (2026-12-14), so a run
+    resolves on any machine that holds the same tree."""
+    monkeypatch.setattr(paths, "PROJECT_ROOT", tmp_path)
+    d = _run(tmp_path / "runs", "cell_seed42_20261214_000000", seed=42, with_ckpt=False)
+    ck = tmp_path / "elsewhere" / "best_model.pt"
+    ck.parent.mkdir()
+    ck.write_bytes(b"not-a-real-checkpoint")
+    m = json.loads((d / "summary.json").read_text())
+    m["best_model"]["best_ckpt_path"] = "elsewhere/best_model.pt"
+    (d / "summary.json").write_text(json.dumps(m))
+    runs = scan_cell_runs(tmp_path / "runs", "elpaso", 6.0, seed=42)
+    assert len(runs) == 1
+    assert Path(runs[0]["ckpt"]) == ck
 
 
 def test_run_without_any_checkpoint_is_still_skipped(tmp_path):

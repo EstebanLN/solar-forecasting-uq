@@ -23,6 +23,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from solar_uq import paths
+
 # Seeds every reported number averages over (decision of 2026-11-29): the
 # results table, the paired comparison, the combined UQ ensemble and the run
 # auditor all read this one constant. Runs with other seeds (13, and 100 in
@@ -41,7 +43,7 @@ def _resolve_ckpt(recorded: str | None, run_dir: Path) -> str | None:
     """
     if not recorded:
         return None
-    p = Path(recorded)
+    p = paths.resolve(recorded)
     if p.is_file():
         return str(p)
     local = Path(run_dir) / p.name
@@ -164,9 +166,7 @@ def find_optuna_best_params(
             bp = meta.get("optuna", {}).get("best_params")
             if bp is None:
                 raise ValueError(f"summary.json in {run_dir} has no optuna.best_params")
-            ckpt = meta.get("best_model", {}).get("best_ckpt_path")
-            if ckpt is not None and not Path(ckpt).exists():
-                ckpt = None
+            ckpt = _resolve_ckpt(meta.get("best_model", {}).get("best_ckpt_path"), run_dir)
             print(f"  Optuna source: {run_dir.name}")
             print(f"  best_params:   {bp}")
             print(f"  checkpoint:    {ckpt if ckpt else '(none — warm-start unavailable)'}")
