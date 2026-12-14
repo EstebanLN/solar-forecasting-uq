@@ -7,6 +7,19 @@ name = "solar-uq"
 version = "0.1.0"
 requires-python = ">=3.12"
 description = "Solar GHI forecasting with deep learning and uncertainty quantification"
+dependencies = [
+    "numpy>=2.4",
+    "pandas>=3.0",
+    "pyarrow>=23",
+    "torch>=2.11",
+    "optuna>=4.7",
+    "statsmodels>=0.14.6",
+    "matplotlib>=3.10",
+    "pvlib>=0.15",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
