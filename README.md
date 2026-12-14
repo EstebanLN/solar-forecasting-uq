@@ -41,7 +41,6 @@ preparation). See [`CITATION.cff`](CITATION.cff).
 
 ```
 .
-├── configs/              # Experiment configuration (paths, splits, patch size)
 ├── data/                 # All data, not in git
 │   ├── raw/ground/       #   ground-station CSVs as received
 │   ├── goes16_mcmipf/    #   GOES-16 MCMIPF patches (.npz by year/month)
@@ -64,10 +63,10 @@ preparation). See [`CITATION.cff`](CITATION.cff).
 │   │                     #   variance_net, combined_uq, lottery_ticket, run_sgld_protocol.sh
 │   ├── analysis/         #   audit_runs, results_table, paired_comparison, figures
 │   └── check_gpu.py
-├── src/solar_uq/         # Core package: datasets, models, training, metrics, UQ, zoo
+├── src/solar_uq/         # Core package: datasets, models, training, metrics, UQ, zoo;
+│                         #   paths.py is the single definition of the on-disk layout
 ├── tests/                # Unit tests
-├── pyproject.toml        # Package build config (pip install -e .)
-└── requirements.txt      # Pinned dependencies
+└── pyproject.toml        # Package and dependencies (pip install -e .)
 ```
 
 ---
@@ -75,25 +74,34 @@ preparation). See [`CITATION.cff`](CITATION.cff).
 ## Setup
 
 ```bash
-git clone <repo-url>
-cd Proyecto_e_ladino
+git clone https://github.com/EstebanLN/solar-forecasting-uq.git
+cd solar-forecasting-uq
 
 python3.12 -m venv .venv
 source .venv/bin/activate
 
 pip install --upgrade pip
-pip install -r requirements.txt   # pins a CUDA 13 PyTorch build
-pip install -e .                   # installs the solar_uq package
+pip install torch --index-url https://download.pytorch.org/whl/cu130   # pick your CUDA build
+pip install -e ".[dev]"            # solar_uq package and its dependencies (pyproject.toml)
 ```
 
-> **PyTorch note:** `requirements.txt` pins a CUDA 13 build. For a different CUDA
-> version, install the matching wheel from [pytorch.org](https://pytorch.org)
-> before running `pip install -r requirements.txt`.
+> **PyTorch note:** install the PyTorch wheel that matches your CUDA version from
+> [pytorch.org](https://pytorch.org) before `pip install -e .`; otherwise pip pulls the
+> default build. The exact environment of the reported runs (a CUDA 13 PyTorch
+> nightly) is frozen in [`docker/requirements.lock.txt`](docker/requirements.lock.txt)
+> and reproduced by the Docker image in [`docker/`](docker/).
 
 Verify CUDA availability:
 ```bash
 .venv/bin/python scripts/check_gpu.py
 ```
+
+---
+
+## Data availability
+
+- **GOES-16 ABI L2 MCMIPF** imagery is public (NOAA Open Data Dissemination, `s3://noaa-goes16`).
+- **Ground-station measurements** (El Paso and Uniandes): *availability and access terms to be defined.*
 
 ---
 
