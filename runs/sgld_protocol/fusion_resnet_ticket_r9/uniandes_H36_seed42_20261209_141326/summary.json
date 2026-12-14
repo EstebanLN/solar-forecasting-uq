@@ -1,0 +1,43 @@
+{
+  "arch": "fusion_resnet",
+  "site": "uniandes",
+  "seed": 42,
+  "optuna_version": "v2",
+  "n_chains_used": 4,
+  "temporal": {
+    "horizon_hours": 6.0,
+    "history_steps": 24,
+    "horizon_steps_H": 36
+  },
+  "protocol": {
+    "n_chains": 4,
+    "epochs": 2500,
+    "burn_in": 500,
+    "n_monitor": 64,
+    "val_every": 25,
+    "sgld_lr": 1e-08,
+    "sgld_lr_final": 1e-09,
+    "sgld_schedule": "poly",
+    "sgld_gamma": 0.55,
+    "warm_start_ckpt": "/home/estebanladino/Documents/solar-forecasting-uq/runs/fusion_resnet_lstm/uniandes_H36_L24_P16_seed42_20261115_032908/best_model.pt",
+    "parallel": true
+  },
+  "ticket": "runs/fusion_resnet_lottery/uniandes_H36_L24_P16_seed42_20261111_151617/ticket_round9.pt",
+  "diagnostics": {
+    "pred_rhat_max": 1.706925495702686,
+    "pred_rhat_median": 1.1873132536858346,
+    "pred_ess_min": 3.7301450484181657,
+    "pred_ess_median": 10.277463438454005,
+    "val_rmse_day_rhat": 1.1343438596995168,
+    "val_rmse_day_ess": 36.2226353193474,
+    "val_rmse_day_drift": 28.346433834643328,
+    "persistence_val_rmse_day": 462.17602240706213,
+    "all_rhat_below_1p1": false
+  },
+  "chain_seconds": [
+    338252.0696988106,
+    338758.2119972706,
+    338739.6977739334,
+    338405.3782169819
+  ]
+}
