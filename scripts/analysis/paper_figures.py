@@ -30,9 +30,8 @@ FIGURES_DIR = paths.FIGURES
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
 # ── Colour palette (colour-blind friendly) ──────────────────────────────────
-# The paper's deep-learning bars are the Optuna-tuned models; the per-site
-# source (Uniandes from the v1 study, El Paso from v2) is selected in
-# _load_summary() to match Table tab:main. Every bar averages the seeds
+# The paper's deep-learning bars are the Optuna-tuned models of the v2 study at
+# both sites (v1 is kept only as a record; it enters no figure). Every bar averages the seeds
 # results/summary.csv was built on ({1, 7, 42}, scripts/analysis/results_table.py).
 # The fixed-configuration baselines from scripts/training/ are excluded.
 PALETTE = {
@@ -74,19 +73,12 @@ plt.rcParams.update({
 def _load_summary() -> pd.DataFrame:
     path = paths.RESULTS / "summary.csv"
     df = pd.read_csv(path)
-    # Site-specific provenance, matching Table tab:main: the Uniandes
-    # deep-learning rows come from the v1 Optuna study, while El Paso,
-    # recomputed on the corrected ground truth, comes from the v2 study (with
-    # the tuned k-NN graph for GraphSAGE). A single global rename cannot
-    # express this, so we select the right source per site here.
-    src_by_site = {"uniandes": "(Optuna)", "elpaso": "(Optuna v2)"}
+    # ResNet and GraphSAGE come from the v2 study at both sites, matching Table
+    # tab:main (GraphSAGE with the tuned k-NN graph).
     frames = [df[df["model"].isin(["Persistence", "SARIMA"])].copy()]
     for base, disp in [("ResNet+LSTM", "ResNet-LSTM"),
                        ("GraphSAGE+LSTM", "GraphSAGE-LSTM")]:
-        for site, suffix in src_by_site.items():
-            sel = df[(df["model"] == f"{base} {suffix}") & (df["site"] == site)].copy()
-            sel["model"] = disp
-            frames.append(sel)
+        frames.append(df[df["model"] == f"{base} (Optuna v2)"].assign(model=disp))
     # FlatMLP spatial-ablation baseline (both sites; no v1/v2 split).
     frames.append(df[df["model"] == "MLP (Optuna)"].assign(model="FlatMLP"))
     df = pd.concat(frames, ignore_index=True)
