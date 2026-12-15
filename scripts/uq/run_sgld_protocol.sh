@@ -37,6 +37,9 @@
 # default SGLD_LR/10, the same decay as the plain protocol). Tag _psgld_lr<SGLD_LR>. Without
 # PRECOND, SGLD_LR and SGLD_LR_FINAL keep the protocol's 1e-08 and 1e-09.
 #
+# MAP_EPOCHS=N first moves every chain to the posterior mode with N epochs of Adam on the
+# same negative log-posterior (sgld_multichain.py --map_start_epochs; tag _map<N>).
+#
 # Safety: waits for free VRAM, then runs a short smoke test (2 chains, 8
 # epochs) and launches the real run only if the smoke test wrote its
 # diagnostics. Both go to separate output roots.
@@ -72,6 +75,8 @@ fi
 ORDER_ARG=""
 if [ "${CHAIN_DATA_ORDER:-0}" = 1 ]; then ORDER_ARG="--chain_data_order"; TAG="${TAG}_indep"; fi
 if [ "${PRECOND:-0}" = 1 ]; then SGLD="$SGLD --precond"; TAG="${TAG}_psgld_lr${SGLD_LR}"; fi
+if [ "${MAP_EPOCHS:-0}" != 0 ]; then SGLD="$SGLD --map_start_epochs $MAP_EPOCHS"; TAG="${TAG}_map${MAP_EPOCHS}"; fi
+SMOKE_MAP=""; [ "${MAP_EPOCHS:-0}" != 0 ] && SMOKE_MAP="--map_start_epochs 2"   # the smoke test only checks the path
 ROOT=runs/sgld_protocol/${ARCH}_${TAG}
 LOG=logs/sgld_protocol_${ARCH}_${TAG}_${SITE}_h${H}_s${SEED}
 
@@ -81,7 +86,7 @@ gpu_wait 4000 604800 || exit 1
 if [ "${SKIP_SMOKE:-0}" != 1 ]; then
   echo "=== smoke $ARCH $TAG $SITE h$H s$SEED $(date +%F_%T) ==="
   .venv/bin/python -u scripts/uq/sgld_multichain.py --arch $ARCH --site $SITE --hours_ahead $H --seed $SEED \
-    --n_chains 2 --epochs 8 --burn_in 2 --val_every 1 --n_monitor 16 $SGLD $TICKET_ARG $LORA_ARG $ORDER_ARG \
+    --n_chains 2 --epochs 8 --burn_in 2 --val_every 1 --n_monitor 16 $SGLD $SMOKE_MAP $TICKET_ARG $LORA_ARG $ORDER_ARG \
     --runs_root /tmp/sgld_smoke_${ARCH}_${TAG}_$$ > ${LOG}_smoke.log 2>&1
   if ! ls /tmp/sgld_smoke_${ARCH}_${TAG}_$$/*/summary.json > /dev/null 2>&1; then
     echo "!!! la prueba corta fallo, no lanzo la corrida real: ver ${LOG}_smoke.log"; exit 1

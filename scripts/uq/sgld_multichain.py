@@ -110,6 +110,11 @@ def parse_args() -> argparse.Namespace:
                    help="pSGLD: diagonal RMSprop preconditioner, adapted during --precond_freeze_epochs and "
                         "then fixed (see solar_uq.sgld). Its --sgld_lr is on another scale than plain SGLD's: "
                         "screen it first. Validated in scripts/uq/sgld_naive_validation.py --sampler psgld")
+    p.add_argument("--map_start_epochs", type=int, default=0,
+                   help=">0 = before sampling, run this many epochs of Adam (cosine decay) on the same "
+                        "negative log-posterior, so the chains start at the posterior mode instead of the "
+                        "early-stopped checkpoint")
+    p.add_argument("--map_lr", type=float, default=1e-3, help="Adam step for --map_start_epochs")
     p.add_argument("--precond_freeze_epochs", type=int, default=None,
                    help="epochs during which the preconditioner adapts (default: --burn_in)")
     p.add_argument("--sgld_sigma2", type=float, default=1.0,
@@ -138,6 +143,48 @@ def _predict_subset(model, x_mon, normalizer, device):
     else:
         yhat = model(x_mon.to(device, non_blocking=True))
     return normalizer.denormalize(yhat.detach().cpu().numpy())
+
+
+def _map_start(model, sampled, masks, lora_info, train_loader, val_loader, normalizer, DEVICE, two,
+               lik_scale, l1_reg, prior, args, chain_idx):
+    """Move the sampled parameters to the posterior mode before sampling.
+
+    The warm-start checkpoint was early-stopped on validation, so it sits short of the
+    posterior mode, and the chains spent the whole protocol travelling towards it (pSGLD
+    on the El Paso MLP, 2026-12-15: train MSE 0.43 -> 0.34 and still falling at epoch
+    2500). Adam on the same negative log-posterior the sampler targets, with a cosine
+    decay so it settles. The pSGLD preconditioner is then adapted at the mode.
+    """
+    opt = torch.optim.Adam(sampled, lr=args.map_lr)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.map_start_epochs)
+    loss_fn = nn.MSELoss()
+    t0 = time.time()
+    for ep in range(args.map_start_epochs):
+        model.train()
+        if lora_info is not None:
+            lora.freeze_norm_stats(model)
+        tl = []
+        for batch in train_loader:
+            *xs, y = batch
+            xs = [x.to(DEVICE, non_blocking=True) for x in xs]
+            y = y.to(DEVICE, non_blocking=True)
+            opt.zero_grad(set_to_none=True)
+            mse = loss_fn(model(*xs), y)
+            loss = lik_scale * mse + 0.5 * prior * sum((p ** 2).sum() for p in sampled)
+            if l1_reg > 0.0:
+                loss = loss + l1_reg * sum(p.abs().sum() for p in sampled)
+            loss.backward()
+            opt.step()
+            if masks is not None:
+                with torch.no_grad():
+                    for p_, m_ in masks:
+                        p_.mul_(m_.to(p_.dtype))
+            tl.append(mse.item())
+        sched.step()
+        if ep % 25 == 0 or ep == args.map_start_epochs - 1:
+            vm = eval_model(model, val_loader, normalizer, args.day_threshold, DEVICE, fusion=two)
+            print(f"    [chain {chain_idx}] MAP ep {ep:04d}/{args.map_start_epochs} train={np.mean(tl):.4f} "
+                  f"val_rmse_day={vm['rmse_day']:.1f} ({time.time()-t0:.0f}s)", flush=True)
 
 
 def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
@@ -180,16 +227,20 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
     adam_wd = float(best_params.get("weight_decay", 1e-4))
     sgld_wd = (adam_wd if args.sgld_prior_precision == 100.0 else args.sgld_prior_precision)
 
+    loss_fn = nn.MSELoss()
+    # Negative log-posterior: the likelihood term carries the FULL dataset.
+    # Without this factor the sampled density is ~prior, not posterior.
+    lik_scale = n_train / (2.0 * args.sgld_sigma2)
+    if args.map_start_epochs > 0:
+        _map_start(model, sampled, masks, lora_info, train_loader, val_loader, normalizer, DEVICE, two,
+                   lik_scale, l1_reg, sgld_wd, args, chain_idx)
+
     total_steps = args.epochs * max(1, len(train_loader))
     opt = SGLD(sampled, lr=args.sgld_lr, weight_decay=sgld_wd,
                lr_final=args.sgld_lr_final, total_steps=total_steps,
                schedule=args.sgld_schedule, gamma=args.sgld_gamma, precond=args.precond,
                precond_freeze=(args.precond_freeze_epochs if args.precond_freeze_epochs is not None
                                else args.burn_in) * max(1, len(train_loader)) if args.precond else None)
-    loss_fn = nn.MSELoss()
-    # Negative log-posterior: the likelihood term carries the FULL dataset.
-    # Without this factor the sampled density is ~prior, not posterior.
-    lik_scale = n_train / (2.0 * args.sgld_sigma2)
 
     n_mon_ = (x_mon[0] if isinstance(x_mon, (tuple, list)) else x_mon).shape[0]
     mon_preds = np.empty((args.epochs, n_mon_), dtype=np.float64)
@@ -346,6 +397,8 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
                      "sgld_schedule": args.sgld_schedule, "sgld_gamma": args.sgld_gamma,
                      "warm_start_ckpt": paths.rel(mean_ckpt_path), "parallel": True,
                      "chain_data_order": bool(args.chain_data_order),
+                     "map_start": ({"epochs": args.map_start_epochs, "lr": args.map_lr}
+                                   if args.map_start_epochs > 0 else None),
                      "precond": ({"freeze_epochs": args.precond_freeze_epochs if args.precond_freeze_epochs
                                   is not None else args.burn_in} if args.precond else None)},
         "ticket": args.ticket,
