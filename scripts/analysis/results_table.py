@@ -30,8 +30,6 @@ MODEL_ORDER = [
     "ResNet+LSTM (baseline, pre-Optuna)",
     "GraphSAGE+LSTM (baseline, pre-Optuna)",
     "MLP (Optuna)",
-    "ResNet+LSTM (Optuna)",
-    "GraphSAGE+LSTM (Optuna)",
     "ResNet+LSTM (Optuna v2)",
     "GraphSAGE+LSTM (Optuna v2)",
     "ConvGraph+LSTM",
@@ -41,6 +39,10 @@ MODEL_ORDER = [
     "ResNet+LSTM (SGLD)",
     "GraphSAGE+LSTM (SGLD)",
     "MLP (SGLD)",
+    # v1 (fixed graph, narrower search) is kept as a record only: every reported
+    # ResNet/GraphSAGE number comes from v2; v1 is the fixed arm of the ablation.
+    "ResNet+LSTM (v1, record only)",
+    "GraphSAGE+LSTM (v1, record only)",
 ]
 
 # Reported numbers average over REPORT_SEEDS (solar_uq.run_select); override
@@ -51,8 +53,8 @@ EXPECTED_SEEDS: dict[str, int] = {
     "ResNet+LSTM (baseline, pre-Optuna)":     3,
     "GraphSAGE+LSTM (baseline, pre-Optuna)":  3,
     "MLP (Optuna)":                3,
-    "ResNet+LSTM (Optuna)":        3,
-    "GraphSAGE+LSTM (Optuna)":     3,
+    "ResNet+LSTM (v1, record only)":        3,
+    "GraphSAGE+LSTM (v1, record only)":     3,
     "ResNet+LSTM (Optuna v2)":     3,
     "GraphSAGE+LSTM (Optuna v2)":  3,
     "ConvGraph+LSTM":              3,
@@ -421,8 +423,8 @@ def _print_progress(all_records: list[dict]) -> None:
 
     optuna_models = [
         "MLP (Optuna)",
-        "ResNet+LSTM (Optuna)",
-        "GraphSAGE+LSTM (Optuna)",
+        "ResNet+LSTM (v1, record only)",
+        "GraphSAGE+LSTM (v1, record only)",
         "ResNet+LSTM (Optuna v2)",
         "GraphSAGE+LSTM (Optuna v2)",
         "Fusion ResNet+LSTM",
@@ -545,8 +547,8 @@ def main() -> None:
     all_records += _load_nn_runs(RUNS_ROOT / "resnet_lstm",                "ResNet+LSTM (baseline, pre-Optuna)")
     all_records += _load_nn_runs(RUNS_ROOT / "graphsage_lstm",             "GraphSAGE+LSTM (baseline, pre-Optuna)")
     all_records += _load_nn_runs(RUNS_ROOT / "mlp_optuna",                 "MLP (Optuna)")
-    all_records += _load_nn_runs(RUNS_ROOT / "resnet_lstm_optuna",         "ResNet+LSTM (Optuna)")
-    all_records += _load_nn_runs(RUNS_ROOT / "graphsage_lstm_optuna",      "GraphSAGE+LSTM (Optuna)")
+    all_records += _load_nn_runs(RUNS_ROOT / "resnet_lstm_optuna",         "ResNet+LSTM (v1, record only)")
+    all_records += _load_nn_runs(RUNS_ROOT / "graphsage_lstm_optuna",      "GraphSAGE+LSTM (v1, record only)")
     all_records += _load_nn_runs(RUNS_ROOT / "resnet_lstm_optuna_v2",      "ResNet+LSTM (Optuna v2)")
     all_records += _load_nn_runs(RUNS_ROOT / "graphsage_lstm_optuna_v2",   "GraphSAGE+LSTM (Optuna v2)")
     all_records += _load_nn_runs(RUNS_ROOT / "convgraph_lstm",             "ConvGraph+LSTM")

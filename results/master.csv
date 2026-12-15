@@ -63,15 +63,6 @@ GraphSAGE+LSTM (Optuna v2),uniandes,3.0000,42,261.9295,0.3533,213.0496,64.0000
 GraphSAGE+LSTM (Optuna v2),uniandes,6.0000,1,268.0487,0.4308,217.3092,39.0000
 GraphSAGE+LSTM (Optuna v2),uniandes,6.0000,7,280.3174,0.4048,216.5449,48.0000
 GraphSAGE+LSTM (Optuna v2),uniandes,6.0000,42,275.0393,0.4160,222.2731,19.0000
-GraphSAGE+LSTM (Optuna),uniandes,1.0000,1,251.4931,0.1442,204.1401,11.0000
-GraphSAGE+LSTM (Optuna),uniandes,1.0000,7,249.3422,0.1515,202.1860,19.0000
-GraphSAGE+LSTM (Optuna),uniandes,1.0000,42,245.1039,0.1660,191.0828,11.0000
-GraphSAGE+LSTM (Optuna),uniandes,3.0000,1,253.7859,0.3734,202.0696,8.0000
-GraphSAGE+LSTM (Optuna),uniandes,3.0000,7,250.4274,0.3817,198.8864,13.0000
-GraphSAGE+LSTM (Optuna),uniandes,3.0000,42,252.6000,0.3763,197.2948,1.0000
-GraphSAGE+LSTM (Optuna),uniandes,6.0000,1,269.4528,0.4278,217.7037,49.0000
-GraphSAGE+LSTM (Optuna),uniandes,6.0000,7,276.7480,0.4123,227.0348,3.0000
-GraphSAGE+LSTM (Optuna),uniandes,6.0000,42,273.2661,0.4197,222.5509,16.0000
 "GraphSAGE+LSTM (baseline, pre-Optuna)",uniandes,1.0000,1,258.3495,0.1209,209.4156,
 "GraphSAGE+LSTM (baseline, pre-Optuna)",uniandes,1.0000,7,243.9047,0.1701,188.2989,
 "GraphSAGE+LSTM (baseline, pre-Optuna)",uniandes,1.0000,42,244.5667,0.1678,192.7860,
@@ -81,7 +72,17 @@ GraphSAGE+LSTM (Optuna),uniandes,6.0000,42,273.2661,0.4197,222.5509,16.0000
 "GraphSAGE+LSTM (baseline, pre-Optuna)",uniandes,6.0000,1,277.6692,0.4104,213.8219,
 "GraphSAGE+LSTM (baseline, pre-Optuna)",uniandes,6.0000,7,265.2501,0.4367,210.0734,
 "GraphSAGE+LSTM (baseline, pre-Optuna)",uniandes,6.0000,42,276.5183,0.4128,216.9638,
+"GraphSAGE+LSTM (v1, record only)",uniandes,1.0000,1,251.4931,0.1442,204.1401,11.0000
+"GraphSAGE+LSTM (v1, record only)",uniandes,1.0000,7,249.3422,0.1515,202.1860,19.0000
+"GraphSAGE+LSTM (v1, record only)",uniandes,1.0000,42,245.1039,0.1660,191.0828,11.0000
+"GraphSAGE+LSTM (v1, record only)",uniandes,3.0000,1,253.7859,0.3734,202.0696,8.0000
+"GraphSAGE+LSTM (v1, record only)",uniandes,3.0000,7,250.4274,0.3817,198.8864,13.0000
+"GraphSAGE+LSTM (v1, record only)",uniandes,3.0000,42,252.6000,0.3763,197.2948,1.0000
+"GraphSAGE+LSTM (v1, record only)",uniandes,6.0000,1,269.4528,0.4278,217.7037,49.0000
+"GraphSAGE+LSTM (v1, record only)",uniandes,6.0000,7,276.7480,0.4123,227.0348,3.0000
+"GraphSAGE+LSTM (v1, record only)",uniandes,6.0000,42,273.2661,0.4197,222.5509,16.0000
 MLP (Optuna),elpaso,1.0000,1,161.7830,0.2147,121.2244,23.0000
+MLP (Optuna),elpaso,1.0000,7,169.0053,0.1796,120.4530,0.0000
 MLP (Optuna),elpaso,1.0000,42,169.4293,0.1776,124.0207,20.0000
 MLP (Optuna),elpaso,3.0000,1,213.5978,0.4821,172.8053,33.0000
 MLP (Optuna),elpaso,3.0000,42,220.5336,0.4652,163.7905,15.0000
@@ -114,15 +115,6 @@ ResNet+LSTM (Optuna v2),uniandes,3.0000,42,257.4589,0.3643,200.6424,88.0000
 ResNet+LSTM (Optuna v2),uniandes,6.0000,1,278.0923,0.4095,222.0873,8.0000
 ResNet+LSTM (Optuna v2),uniandes,6.0000,7,288.1903,0.3880,234.8486,59.0000
 ResNet+LSTM (Optuna v2),uniandes,6.0000,42,287.0785,0.3904,233.5925,62.0000
-ResNet+LSTM (Optuna),uniandes,1.0000,1,249.3414,0.1516,193.2087,15.0000
-ResNet+LSTM (Optuna),uniandes,1.0000,7,243.8759,0.1701,187.8559,7.0000
-ResNet+LSTM (Optuna),uniandes,1.0000,42,242.4669,0.1749,188.6521,11.0000
-ResNet+LSTM (Optuna),uniandes,3.0000,1,259.1117,0.3602,198.8334,13.0000
-ResNet+LSTM (Optuna),uniandes,3.0000,7,259.1838,0.3601,204.8752,13.0000
-ResNet+LSTM (Optuna),uniandes,3.0000,42,255.6846,0.3687,199.3065,17.0000
-ResNet+LSTM (Optuna),uniandes,6.0000,1,290.6578,0.3828,239.1877,3.0000
-ResNet+LSTM (Optuna),uniandes,6.0000,7,290.9376,0.3822,221.9260,12.0000
-ResNet+LSTM (Optuna),uniandes,6.0000,42,308.9919,0.3439,251.0509,3.0000
 ResNet+LSTM (SGLD),elpaso,6.0000,42,385.7963,0.3189,316.3757,
 ResNet+LSTM (SGLD),uniandes,1.0000,42,271.8193,0.0751,226.2145,
 ResNet+LSTM (SGLD),uniandes,6.0000,42,854.0611,-0.8136,800.9544,
@@ -135,6 +127,15 @@ ResNet+LSTM (SGLD),uniandes,6.0000,42,854.0611,-0.8136,800.9544,
 "ResNet+LSTM (baseline, pre-Optuna)",uniandes,6.0000,1,284.2682,0.3964,235.2401,
 "ResNet+LSTM (baseline, pre-Optuna)",uniandes,6.0000,7,281.7900,0.4016,228.2029,
 "ResNet+LSTM (baseline, pre-Optuna)",uniandes,6.0000,42,316.1875,0.3128,223.3908,
+"ResNet+LSTM (v1, record only)",uniandes,1.0000,1,249.3414,0.1516,193.2087,15.0000
+"ResNet+LSTM (v1, record only)",uniandes,1.0000,7,243.8759,0.1701,187.8559,7.0000
+"ResNet+LSTM (v1, record only)",uniandes,1.0000,42,242.4669,0.1749,188.6521,11.0000
+"ResNet+LSTM (v1, record only)",uniandes,3.0000,1,259.1117,0.3602,198.8334,13.0000
+"ResNet+LSTM (v1, record only)",uniandes,3.0000,7,259.1838,0.3601,204.8752,13.0000
+"ResNet+LSTM (v1, record only)",uniandes,3.0000,42,255.6846,0.3687,199.3065,17.0000
+"ResNet+LSTM (v1, record only)",uniandes,6.0000,1,290.6578,0.3828,239.1877,3.0000
+"ResNet+LSTM (v1, record only)",uniandes,6.0000,7,290.9376,0.3822,221.9260,12.0000
+"ResNet+LSTM (v1, record only)",uniandes,6.0000,42,308.9919,0.3439,251.0509,3.0000
 SARIMA,elpaso,1.0000,0,123.5928,0.3945,,
 SARIMA,elpaso,3.0000,0,132.1611,0.6795,,
 SARIMA,elpaso,6.0000,0,131.1553,0.7681,,

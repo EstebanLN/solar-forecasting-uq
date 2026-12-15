@@ -60,14 +60,14 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 | ResNet+LSTM (baseline, pre-Optuna) | 251.8 ±3.4 | 0.143 ±0.012 | 3/3 ✓ |
 | GraphSAGE+LSTM (baseline, pre-Optuna) | 248.9 ±8.2 | 0.153 ±0.028 | 3/3 ✓ |
 | MLP (Optuna) | 266.9 ±11.8 | 0.092 ±0.040 | 3/3 ✓ |
-| ResNet+LSTM (Optuna) | 245.2 ±3.6 | 0.166 ±0.012 | 3/3 ✓ |
-| GraphSAGE+LSTM (Optuna) | 248.6 ±3.3 | 0.154 ±0.011 | 3/3 ✓ |
 | ResNet+LSTM (Optuna v2) | 246.8 ±3.9 | 0.160 ±0.013 | 3/3 ✓ |
 | GraphSAGE+LSTM (Optuna v2) | 246.7 ±3.8 | 0.160 ±0.013 | 3/3 ✓ |
 | Surface-only LSTM (Optuna) | 216.7 ±1.5 | 0.263 ±0.005 | 3/3 ✓ |
 | Fusion ResNet+LSTM | 213.9 ±0.5 | 0.272 ±0.002 | 3/3 ✓ |
 | Fusion GraphSAGE+LSTM | 214.4 ±0.8 | 0.270 ±0.003 | 3/3 ✓ |
 | ResNet+LSTM (SGLD) | 271.8 | 0.075 | — |
+| ResNet+LSTM (v1, record only) | 245.2 ±3.6 | 0.166 ±0.012 | 3/3 ✓ |
+| GraphSAGE+LSTM (v1, record only) | 248.6 ±3.3 | 0.154 ±0.011 | 3/3 ✓ |
 
 ### 3 h
 
@@ -78,14 +78,14 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 | ResNet+LSTM (baseline, pre-Optuna) | 256.5 ±4.4 | 0.367 ±0.011 | 3/3 ✓ |
 | GraphSAGE+LSTM (baseline, pre-Optuna) | 253.8 ±3.5 | 0.373 ±0.009 | 3/3 ✓ |
 | MLP (Optuna) | 277.5 ±4.7 | 0.315 ±0.012 | 3/3 ✓ |
-| ResNet+LSTM (Optuna) | 258.0 ±2.0 | 0.363 ±0.005 | 3/3 ✓ |
-| GraphSAGE+LSTM (Optuna) | 252.3 ±1.7 | 0.377 ±0.004 | 3/3 ✓ |
 | ResNet+LSTM (Optuna v2) | 258.9 ±6.7 | 0.361 ±0.017 | 3/3 ✓ |
 | GraphSAGE+LSTM (Optuna v2) | 257.3 ±5.5 | 0.365 ±0.013 | 3/3 ✓ |
 | ConvGraph+LSTM | 259.6 | 0.359 | 1/3 |
 | Surface-only LSTM (Optuna) | 243.6 ±5.6 | 0.399 ±0.014 | 3/3 ✓ |
 | Fusion ResNet+LSTM | 228.1 ±1.8 | 0.437 ±0.004 | 3/3 ✓ |
 | Fusion GraphSAGE+LSTM | 231.3 ±2.5 | 0.429 ±0.006 | 3/3 ✓ |
+| ResNet+LSTM (v1, record only) | 258.0 ±2.0 | 0.363 ±0.005 | 3/3 ✓ |
+| GraphSAGE+LSTM (v1, record only) | 252.3 ±1.7 | 0.377 ±0.004 | 3/3 ✓ |
 
 ### 6 h
 
@@ -96,8 +96,6 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 | ResNet+LSTM (baseline, pre-Optuna) | 294.1 ±19.2 | 0.370 ±0.050 | 3/3 ✓ |
 | GraphSAGE+LSTM (baseline, pre-Optuna) | 273.1 ±6.9 | 0.420 ±0.015 | 3/3 ✓ |
 | MLP (Optuna) | 283.5 ±1.2 | 0.398 ±0.003 | 3/3 ✓ |
-| ResNet+LSTM (Optuna) | 296.9 ±10.5 | 0.370 ±0.022 | 3/3 ✓ |
-| GraphSAGE+LSTM (Optuna) | 273.2 ±3.6 | 0.420 ±0.008 | 3/3 ✓ |
 | ResNet+LSTM (Optuna v2) | 284.5 ±5.5 | 0.396 ±0.012 | 3/3 ✓ |
 | GraphSAGE+LSTM (Optuna v2) | 274.5 ±6.2 | 0.417 ±0.013 | 3/3 ✓ |
 | ConvGraph+LSTM | 293.4 ±9.3 | 0.377 ±0.020 | 3/3 ✓ |
@@ -105,3 +103,5 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 | Fusion ResNet+LSTM | 236.7 ±8.6 | 0.497 ±0.018 | 3/3 ✓ |
 | Fusion GraphSAGE+LSTM | 232.8 ±0.6 | 0.506 ±0.001 | 3/3 ✓ |
 | ResNet+LSTM (SGLD) | 854.1 | -0.814 | — |
+| ResNet+LSTM (v1, record only) | 296.9 ±10.5 | 0.370 ±0.022 | 3/3 ✓ |
+| GraphSAGE+LSTM (v1, record only) | 273.2 ±3.6 | 0.420 ±0.008 | 3/3 ✓ |
