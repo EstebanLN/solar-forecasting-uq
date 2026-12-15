@@ -32,6 +32,11 @@
 # --input_std: satellite bands standardised in front of the model; tag _inputstd).
 # For a dense LoRA run on that model use ticket round 0 (the dense, unpruned network).
 #
+# PRECOND=1 samples with pSGLD (sgld_multichain.py --precond; preconditioner adapted during
+# the burn-in, then fixed). Its step is on another scale: set SGLD_LR (and SGLD_LR_FINAL,
+# default SGLD_LR/10, the same decay as the plain protocol). Tag _psgld_lr<SGLD_LR>. Without
+# PRECOND, SGLD_LR and SGLD_LR_FINAL keep the protocol's 1e-08 and 1e-09.
+#
 # Safety: waits for free VRAM, then runs a short smoke test (2 chains, 8
 # epochs) and launches the real run only if the smoke test wrote its
 # diagnostics. Both go to separate output roots.
@@ -41,7 +46,13 @@ cd "$(dirname "$0")/../.." || exit 1
 source scripts/uq/ram_guard.sh
 
 N_CHAINS=4; EPOCHS=2500; BURN_IN=500
-SGLD="--sgld_lr 1e-08 --sgld_lr_final 1e-09 --sgld_prior_precision 10.0 --ckpt_every 25 --num_workers 2"
+if [ "${PRECOND:-0}" = 1 ]; then
+  [ -n "${SGLD_LR:-}" ] || { echo "!!! PRECOND=1 necesita SGLD_LR"; exit 1; }
+  SGLD_LR_FINAL=${SGLD_LR_FINAL:-$(python3 -c "print(${SGLD_LR}/10)")}
+else
+  SGLD_LR=1e-08; SGLD_LR_FINAL=1e-09
+fi
+SGLD="--sgld_lr $SGLD_LR --sgld_lr_final $SGLD_LR_FINAL --sgld_prior_precision 10.0 --ckpt_every 25 --num_workers 2"
 
 TICKET_ARG=""; TAG="dense"
 if [ -n "$ROUND" ]; then
@@ -60,6 +71,7 @@ if [ -n "${LORA_RANK:-}" ] && [ "${LORA_RANK}" != 0 ]; then
 fi
 ORDER_ARG=""
 if [ "${CHAIN_DATA_ORDER:-0}" = 1 ]; then ORDER_ARG="--chain_data_order"; TAG="${TAG}_indep"; fi
+if [ "${PRECOND:-0}" = 1 ]; then SGLD="$SGLD --precond"; TAG="${TAG}_psgld_lr${SGLD_LR}"; fi
 ROOT=runs/sgld_protocol/${ARCH}_${TAG}
 LOG=logs/sgld_protocol_${ARCH}_${TAG}_${SITE}_h${H}_s${SEED}
 
