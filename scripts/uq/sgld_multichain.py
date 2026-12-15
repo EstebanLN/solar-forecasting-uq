@@ -106,6 +106,12 @@ def parse_args() -> argparse.Namespace:
                         "them and can make R-hat look better than it is (found 2026-11-26)")
     p.add_argument("--sgld_schedule", default="poly", choices=["poly", "geom"])
     p.add_argument("--sgld_gamma", type=float, default=0.55)
+    p.add_argument("--precond", action="store_true",
+                   help="pSGLD: diagonal RMSprop preconditioner, adapted during --precond_freeze_epochs and "
+                        "then fixed (see solar_uq.sgld). Its --sgld_lr is on another scale than plain SGLD's: "
+                        "screen it first. Validated in scripts/uq/sgld_naive_validation.py --sampler psgld")
+    p.add_argument("--precond_freeze_epochs", type=int, default=None,
+                   help="epochs during which the preconditioner adapts (default: --burn_in)")
     p.add_argument("--sgld_sigma2", type=float, default=1.0,
                    help="observation noise variance in NORMALISED target units; the loss is "
                         "scaled by n_train/(2*sigma2) so the chain samples the posterior")
@@ -177,7 +183,9 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
     total_steps = args.epochs * max(1, len(train_loader))
     opt = SGLD(sampled, lr=args.sgld_lr, weight_decay=sgld_wd,
                lr_final=args.sgld_lr_final, total_steps=total_steps,
-               schedule=args.sgld_schedule, gamma=args.sgld_gamma)
+               schedule=args.sgld_schedule, gamma=args.sgld_gamma, precond=args.precond,
+               precond_freeze=(args.precond_freeze_epochs if args.precond_freeze_epochs is not None
+                               else args.burn_in) * max(1, len(train_loader)) if args.precond else None)
     loss_fn = nn.MSELoss()
     # Negative log-posterior: the likelihood term carries the FULL dataset.
     # Without this factor the sampled density is ~prior, not posterior.
@@ -337,7 +345,10 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
                      "sgld_lr": args.sgld_lr, "sgld_lr_final": args.sgld_lr_final,
                      "sgld_schedule": args.sgld_schedule, "sgld_gamma": args.sgld_gamma,
                      "warm_start_ckpt": paths.rel(mean_ckpt_path), "parallel": True,
-                     "chain_data_order": bool(args.chain_data_order)}, "ticket": args.ticket,
+                     "chain_data_order": bool(args.chain_data_order),
+                     "precond": ({"freeze_epochs": args.precond_freeze_epochs if args.precond_freeze_epochs
+                                  is not None else args.burn_in} if args.precond else None)},
+        "ticket": args.ticket,
         "lora": ({"rank": args.lora_rank, "n_last_linear": args.lora_layers,
                   "alpha": args.lora_alpha or args.lora_rank} if args.lora_rank > 0 else None),
         "diagnostics": {
@@ -378,7 +389,8 @@ def main():
           f"site={args.site} h={args.hours_ahead} seed={args.seed} device={DEVICE} "
           f"{'chain_only='+str(args.chain_only) if args.chain_only >= 0 else 'all-sequential'}")
     print(f"  chains={args.n_chains} epochs={args.epochs} burn_in={args.burn_in} "
-          f"| lr {args.sgld_lr:.1e}->{args.sgld_lr_final:.1e} poly(gamma={args.sgld_gamma})", flush=True)
+          f"| lr {args.sgld_lr:.1e}->{args.sgld_lr_final:.1e} poly(gamma={args.sgld_gamma})"
+          f"{' | pSGLD' if args.precond else ''}", flush=True)
 
     DATASET_ROOT = paths.MANIFESTS
     PATCHES_ROOT = paths.patch_dir(args.site, args.patch)

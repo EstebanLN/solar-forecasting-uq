@@ -26,9 +26,18 @@ We run M=4 chains from dispersed inits, discard burn-in, and check:
 If these pass, the sampler is correct, and the divergence on the big
 over-parameterised nets is a property of THOSE loss surfaces, not of the code.
 
+pSGLD (``--sampler psgld``): same checks for the preconditioned sampler, with V
+adapted during burn-in and then frozen. ``--col_scale_decades d`` scales the
+columns of X over d decades and lowers the prior so the posterior is badly
+conditioned (curvature ratio ~10^(2d)), the regime where plain SGLD mixes slowly;
+``--compare_lr`` runs plain SGLD on the same data and step budget for the ESS
+comparison.
+
 Usage:
     .venv/bin/python scripts/uq/sgld_naive_validation.py                 # defaults: 2500 epochs, 4 chains
     .venv/bin/python scripts/uq/sgld_naive_validation.py --minibatch 32  # also test stochastic-gradient (true SGLD) mode
+    .venv/bin/python scripts/uq/sgld_naive_validation.py --sampler psgld --col_scale_decades 2 \
+        --prior_precision 0.01 --init posterior --lr 0.01 --compare_lr 0.001 --no-sweep
 """
 from __future__ import annotations
 
@@ -55,6 +64,8 @@ def _make_data(args):
     sigma = args.sigma if args.sigma > 0 else float(np.sqrt(N))
     X = rng.standard_normal((N, D))
     X = (X - X.mean(0)) / X.std(0)
+    if args.col_scale_decades > 0:
+        X = X * np.logspace(-args.col_scale_decades / 2, args.col_scale_decades / 2, D)
     beta_true = rng.standard_normal(D)
     y = X @ beta_true + sigma * rng.standard_normal(N)
     return X, y, sigma
@@ -68,22 +79,28 @@ def _analytic_posterior(X, y, sigma, alpha):
     return mu_post, Sigma_post, np.sqrt(np.diag(Sigma_post))
 
 
-def _run_chains(args, X, y, sigma, alpha, lr, lr_final, epochs, burn_in):
+def _run_chains(args, X, y, sigma, alpha, lr, lr_final, epochs, burn_in, precond=None, post=None):
     """Run M SGLD chains; return samples (M, N_draws, D)."""
     N, D = X.shape
     Xt = torch.tensor(X, dtype=torch.float64)
     yt = torch.tensor(y, dtype=torch.float64)
     rng = np.random.default_rng(args.data_seed + 777)
     lrf = lr_final if (lr_final is not None and lr_final > 0) else None
+    precond = args.sampler == "psgld" if precond is None else precond
     samples_per_chain = []
     for c in range(args.n_chains):
         torch.manual_seed(args.chain_seed0 + c)
         beta = torch.zeros(D, dtype=torch.float64, requires_grad=True)
         with torch.no_grad():
-            beta += 3.0 / np.sqrt(alpha) * torch.randn(D, dtype=torch.float64)  # dispersed init
+            if args.init == "posterior":   # 3 posterior sd, the usual over-dispersion for R-hat
+                mu, sd = post
+                beta += torch.tensor(mu) + 3.0 * torch.tensor(sd) * torch.randn(D, dtype=torch.float64)
+            else:                          # 3 prior sd
+                beta += 3.0 / np.sqrt(alpha) * torch.randn(D, dtype=torch.float64)
         opt = SGLD([beta], lr=lr, weight_decay=alpha,
                    lr_final=lrf, total_steps=epochs if lrf else None,
-                   schedule="poly", gamma=args.gamma)
+                   schedule="poly", gamma=args.gamma,
+                   precond=precond, precond_freeze=burn_in if precond else None)
         draws = []
         idx = np.arange(N)
         for t in range(epochs):
@@ -113,10 +130,21 @@ def run(args):
 
     total_steps = args.epochs
     chains = _run_chains(args, X, y, sigma, alpha, args.lr, args.lr_final,
-                         total_steps, args.burn_in)        # (M, N_draws, D)
+                         total_steps, args.burn_in, post=(mu_post, post_sd))   # (M, N_draws, D)
 
     rhat = split_rhat(chains)
     ess = ess_bulk(chains)
+    compare = None
+    if args.compare_lr > 0:
+        ref = _run_chains(args, X, y, sigma, alpha, args.compare_lr, None, total_steps, args.burn_in,
+                          precond=args.sampler != "psgld", post=(mu_post, post_sd))
+        r_rhat, r_ess = split_rhat(ref), ess_bulk(ref)
+        r_flat = ref.reshape(-1, D)
+        compare = {"sampler": "sgld" if args.sampler == "psgld" else "psgld", "lr": args.compare_lr,
+                   "split_rhat_max": float(r_rhat.max()), "ess_min": float(r_ess.min()),
+                   "ess_median": float(np.median(r_ess)),
+                   "mean_zscore_max": float((np.abs(r_flat.mean(0) - mu_post) / post_sd).max()),
+                   "post_sd_relerr_max": float((np.abs(r_flat.std(0, ddof=1) - post_sd) / post_sd).max())}
     flat = chains.reshape(-1, D)
     emp_mean = flat.mean(0)
     emp_sd = flat.std(0, ddof=1)
@@ -130,7 +158,9 @@ def run(args):
     passed = ok_rhat and ok_mean and ok_sd
 
     print("=" * 70)
-    print(f"NAIVE SGLD VALIDATION — Bayesian linear regression (D={D}, N={N})")
+    print(f"NAIVE {args.sampler.upper()} VALIDATION — Bayesian linear regression (D={D}, N={N})")
+    H = X.T @ X / sigma ** 2 + alpha * np.eye(D)
+    print(f"  posterior curvature: condition number {np.linalg.cond(H):.3g}")
     print(f"  mode={'minibatch='+str(args.minibatch) if args.minibatch else 'full-batch (ULA)'}"
           f" | chains={args.n_chains} | epochs={total_steps} | burn_in={args.burn_in}")
     sched = (f"lr {args.lr} -> {args.lr_final} (poly, gamma={args.gamma})"
@@ -141,8 +171,19 @@ def run(args):
     print(f"  bulk-ESS:     min={ess.min():.0f}   median={np.median(ess):.0f}  (of {args.n_chains*chains.shape[1]} draws)")
     print(f"  mean z-score: max={z_mean.max():.3f} post-sd     -> {'OK' if ok_mean else 'FAIL'} (<0.15)")
     print(f"  post-sd relerr: max={sd_relerr.max()*100:.1f}%         -> {'OK' if ok_sd else 'FAIL'} (<10%)")
+    if compare:
+        print(f"  {compare['sampler']} at lr {compare['lr']} (same data, same steps): "
+              f"R-hat max {compare['split_rhat_max']:.4f} | ESS min {compare['ess_min']:.0f} "
+              f"median {compare['ess_median']:.0f} | mean z max {compare['mean_zscore_max']:.3f} "
+              f"| sd relerr max {compare['post_sd_relerr_max']*100:.1f}%")
     print("-" * 70)
-    print(f"  VERDICT: {'PASS — SGLD samples the correct posterior.' if passed else 'FAIL — implementation mismatch.'}")
+    if passed:
+        verdict = "PASS — samples the correct posterior."
+    elif ok_mean and ok_sd:
+        verdict = "FAIL on mixing only — mean and sd match the posterior, R-hat has not reached 1.01."
+    else:
+        verdict = "FAIL — the samples do not match the posterior."
+    print(f"  VERDICT: {verdict}")
     print("=" * 70)
 
     # ---- bias-vs-step sweep: ULA has O(eps) discretization bias in the posterior
@@ -158,7 +199,7 @@ def run(args):
         print("  bias-vs-step sweep (eps*epochs held ~const): expect SIGNED sd-bias > 0, ~ eps")
         for eps in args.sweep_lrs:
             ep = max(2000, int(args.sweep_time / eps))
-            ch = _run_chains(args, X, y, sigma, alpha, eps, None, ep, ep // 5)
+            ch = _run_chains(args, X, y, sigma, alpha, eps, None, ep, ep // 5, post=(mu_post, post_sd))
             sd = ch.reshape(-1, D).std(0, ddof=1)
             signed = float(((sd - post_sd) / post_sd).mean())   # signed (not abs)
             sweep.append({"eps": eps, "epochs": ep, "mean_sd_signed_relerr": signed})
@@ -205,7 +246,7 @@ def run(args):
         fig.suptitle(f"Naive SGLD validation — {'PASS' if passed else 'FAIL'} "
                      f"(max R-hat {rhat.max():.3f}, min ESS {ess.min():.0f})", fontweight="bold")
         fig.tight_layout()
-        out_png = paths.FIGURES / "sgld_naive_validation.png"
+        out_png = paths.FIGURES / f"sgld_naive_validation{args.out_suffix}.png"
         out_png.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(out_png, dpi=130, bbox_inches="tight")
         print(f"[fig] {out_png}")
@@ -215,6 +256,8 @@ def run(args):
     # ---- summary json ----
     summary = {
         "model": "bayesian_linear_regression",
+        "sampler": args.sampler, "init": args.init, "col_scale_decades": args.col_scale_decades,
+        "condition_number": float(np.linalg.cond(H)), "compare": compare,
         "config": {"n_data": N, "n_dim": D, "sigma": sigma, "prior_precision": alpha,
                    "n_chains": args.n_chains, "epochs": total_steps, "burn_in": args.burn_in,
                    "lr": args.lr, "lr_final": args.lr_final, "gamma": args.gamma,
@@ -228,7 +271,7 @@ def run(args):
         "verdict": {"pass": passed, "ok_rhat": ok_rhat, "ok_mean": ok_mean, "ok_sd": ok_sd},
         "bias_vs_step_sweep": sweep,
     }
-    out_json = paths.RUNS / "sgld_naive_validation.json"
+    out_json = paths.RUNS / f"sgld_naive_validation{args.out_suffix}.json"
     out_json.write_text(json.dumps(summary, indent=2))
     print(f"[json] {out_json}")
     return passed
@@ -251,6 +294,16 @@ def main():
     p.add_argument("--no-sweep", dest="sweep", action="store_false")
     p.add_argument("--sweep_lrs", type=float, nargs="+", default=[1.6e-1, 8e-2, 4e-2, 2e-2])
     p.add_argument("--sweep_time", type=float, default=600.0, help="eps*epochs held ~const across sweep")
+    p.add_argument("--sampler", default="sgld", choices=["sgld", "psgld"])
+    p.add_argument("--col_scale_decades", type=float, default=0.0,
+                   help="spread of the column scales of X, in decades (0 = standardized design)")
+    p.add_argument("--compare_lr", type=float, default=0.0,
+                   help=">0 = also run the other sampler at this step on the same data and budget")
+    p.add_argument("--init", default="prior", choices=["prior", "posterior"],
+                   help="chain starts: 3 prior sd from 0, or 3 posterior sd from the posterior mean. pSGLD "
+                        "needs the latter: from far out, V is set by the transient gradients, G stays tiny "
+                        "and the chain cannot relax before V freezes")
+    p.add_argument("--out_suffix", default="", help="suffix for the json and figure names")
     p.add_argument("--data_seed", type=int, default=0)
     p.add_argument("--chain_seed0", type=int, default=100)
     args = p.parse_args()

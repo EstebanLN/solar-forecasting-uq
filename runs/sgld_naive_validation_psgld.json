@@ -1,0 +1,89 @@
+{
+  "model": "bayesian_linear_regression",
+  "sampler": "psgld",
+  "init": "posterior",
+  "col_scale_decades": 0.0,
+  "condition_number": 1.52718408090209,
+  "compare": {
+    "sampler": "sgld",
+    "lr": 0.01,
+    "split_rhat_max": 1.0073124642975562,
+    "ess_min": 1181.1816216060652,
+    "ess_median": 1268.4431247921957,
+    "mean_zscore_max": 0.06404860289847639,
+    "post_sd_relerr_max": 0.021226454149776496
+  },
+  "config": {
+    "n_data": 200,
+    "n_dim": 10,
+    "sigma": 14.142135623730951,
+    "prior_precision": 1.0,
+    "n_chains": 4,
+    "epochs": 40000,
+    "burn_in": 8000,
+    "lr": 0.01,
+    "lr_final": 0.0,
+    "gamma": 0.55,
+    "minibatch": 0
+  },
+  "diagnostics": {
+    "split_rhat_max": 1.0103711234595636,
+    "split_rhat_mean": 1.0040661793507617,
+    "ess_min": 657.2608319402356,
+    "ess_median": 1011.8198178434516,
+    "mean_zscore_max": 0.07266356035089931,
+    "post_sd_relerr_max": 0.023000298514697284,
+    "per_param_rhat": [
+      1.0103711234595636,
+      1.002997298292754,
+      1.004185537857908,
+      1.0031446744998012,
+      1.0022110284599268,
+      1.0058204009102243,
+      1.0020733750251092,
+      1.0054926793642152,
+      1.0012890390622646,
+      1.0030766365758508
+    ],
+    "per_param_ess": [
+      813.4837402566452,
+      852.7383621528139,
+      1074.2884938510063,
+      1131.4767162012367,
+      1133.764074798356,
+      657.2608319402356,
+      959.8490174722007,
+      663.465062866273,
+      1110.288697680049,
+      1063.7906182147024
+    ]
+  },
+  "verdict": {
+    "pass": false,
+    "ok_rhat": false,
+    "ok_mean": true,
+    "ok_sd": true
+  },
+  "bias_vs_step_sweep": [
+    {
+      "eps": 0.16,
+      "epochs": 3750,
+      "mean_sd_signed_relerr": 0.05518709918234517
+    },
+    {
+      "eps": 0.08,
+      "epochs": 7500,
+      "mean_sd_signed_relerr": 0.0247353667718797
+    },
+    {
+      "eps": 0.04,
+      "epochs": 15000,
+      "mean_sd_signed_relerr": 0.014401111230279467
+    },
+    {
+      "eps": 0.02,
+      "epochs": 30000,
+      "mean_sd_signed_relerr": 0.0061711300316101
+    }
+  ]
+}

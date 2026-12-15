@@ -35,6 +35,21 @@ Design notes:
   distribution whose likelihood term is under-weighted by a factor N (here
   ~5.5e4), which is close to the prior rather than the posterior -- the chain
   then wanders, as observed. See scripts/uq/sgld_multichain.py.
+- Preconditioning (``precond=True``, pSGLD; Li, Chen, Carlson & Carin 2016,
+  "Preconditioned SGLD for Deep Neural Networks"): a diagonal preconditioner
+  G = 1 / (lambda + sqrt(V)), with V an exponential moving average of the
+  squared gradient of U (RMSprop), so the update becomes
+      θ_{t+1} = θ_t - ε G ∇U + N(0, 2 ε G).
+  Plain SGLD uses one step for every coordinate, so when the posterior is
+  stretched (badly scaled inputs, very different curvature per layer) the
+  stable step is set by the stiffest direction and the flat ones barely move.
+  With G ~ H^{-1/2} near the mode the effective condition number drops to its
+  square root. A G that keeps changing needs a correction term Γ(θ) that pSGLD
+  drops, which biases the chain; here V adapts only for the first
+  ``precond_freeze`` steps (run it within burn-in) and is then fixed, so Γ = 0
+  exactly and the chain is plain Langevin in a rescaled metric with the same
+  target. ε is no longer comparable with plain SGLD: under G the drift moves
+  each coordinate by about ε per step, whatever the scale of its gradient.
 """
 from __future__ import annotations
 
@@ -52,6 +67,11 @@ class SGLD(torch.optim.Optimizer):
                        is far larger than a small-/subsampled-setup heuristic
                        (ε ≈ adam_lr*0.01 ≈ 1e-5) would suggest — 1e-5 diverges,
                        1e-7 samples a stable warm-started local posterior.
+        precond:       pSGLD diagonal preconditioner (see module docstring).
+        precond_alpha: EMA decay of the squared gradient.
+        precond_lambda: floor added to sqrt(V).
+        precond_freeze: steps after which V stops adapting (None = never; then
+                       the dropped Γ term biases the chain).
         weight_decay:  L2 prior precision (NOT the Optuna-tuned Adam
                        weight_decay — see module docstring; default in
                        scripts/uq/sgld.py is 100.0).
@@ -59,7 +79,9 @@ class SGLD(torch.optim.Optimizer):
 
     def __init__(self, params, lr: float = 1e-5, weight_decay: float = 0.0,
                  lr_final: float | None = None, total_steps: int | None = None,
-                 schedule: str = "poly", gamma: float = 0.55):
+                 schedule: str = "poly", gamma: float = 0.55, precond: bool = False,
+                 precond_alpha: float = 0.99, precond_lambda: float = 1e-5,
+                 precond_freeze: int | None = None):
         if lr <= 0:
             raise ValueError(f"lr must be positive, got {lr}")
         if schedule not in ("poly", "geom"):
@@ -72,6 +94,10 @@ class SGLD(torch.optim.Optimizer):
         # docstring); "geom" is kept only for backward compatibility.
         defaults = dict(lr=lr, weight_decay=weight_decay, lr_final=lr_final,
                         total_steps=total_steps, schedule=schedule, gamma=gamma)
+        self.precond = precond
+        self.precond_alpha = precond_alpha
+        self.precond_lambda = precond_lambda
+        self.precond_freeze = precond_freeze
         super().__init__(params, defaults)
         self._t = 0
 
@@ -110,6 +136,15 @@ class SGLD(torch.optim.Optimizer):
                 if wd != 0.0:
                     # Gaussian prior gradient: -∇log p(θ) = weight_decay * θ
                     d_p = d_p + wd * p.data
+                if self.precond:
+                    st = self.state[p]
+                    if "v" not in st:
+                        st["v"] = d_p * d_p
+                    elif self.precond_freeze is None or self._t < self.precond_freeze:
+                        st["v"].mul_(self.precond_alpha).addcmul_(d_p, d_p, value=1 - self.precond_alpha)
+                    g = 1.0 / (self.precond_lambda + st["v"].sqrt())
+                    p.data.add_(-lr * g * d_p + torch.sqrt(2.0 * lr * g) * torch.randn_like(p.data))
+                    continue
                 # Gradient descent + Langevin diffusion
                 p.data.add_(-lr * d_p + noise_std * torch.randn_like(p.data))
 
