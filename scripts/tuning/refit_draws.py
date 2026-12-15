@@ -203,7 +203,6 @@ def refit_cell(args, cfg: dict, rec: dict) -> None:
         meta = json.load(f)
     FREQ_MIN = int(meta["freq_min"])
     H = int(meta["horizon_steps"])
-    GRID_SIZE = int(meta["grid_size"])
 
     train_man = pd.read_parquet(SITE_DIR / "manifest_train.parquet")
     val_man = pd.read_parquet(SITE_DIR / "manifest_val.parquet")

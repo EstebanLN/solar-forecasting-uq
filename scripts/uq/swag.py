@@ -73,7 +73,6 @@ def band_metrics(y, mu, sigma, base_rmse_day, thr):
 
 
 def run_multi(args):
-    cfg = zoo.ARCHS[args.arch]
     root = paths.RUNS / f"{args.arch}_swag"
     best = {}
     for d in sorted(root.iterdir()) if root.exists() else []:

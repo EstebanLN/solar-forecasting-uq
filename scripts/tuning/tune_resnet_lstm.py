@@ -228,7 +228,7 @@ def main() -> None:
         else:
             surface_path = Path(args.surface_parquet)
         assert surface_path.exists(), f"Missing surface parquet: {surface_path}"
-        print(f"Fusion mode: computing tab_stats from training split ...")
+        print("Fusion mode: computing tab_stats from training split ...")
         tab_stats = FusionPatchSeqDataset.compute_tab_stats(
             train_man, PATCHES_ROOT, normalizer, surface_path,
             n_samples=5_000, seed=args.seed,

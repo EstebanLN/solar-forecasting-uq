@@ -274,7 +274,7 @@ def main():
         print(f"  {name:12s} {c['80']:7.3f} {c['90']:7.3f} {c['95']:7.3f}")
 
     sharp = sharpness(y_true, mu, sigma_tot, day, "90")
-    print(f"\n  sharpness at 90% (combined band)")
+    print("\n  sharpness at 90% (combined band)")
     print(f"    interval score   model={sharp['interval_score_model']:.1f}  "
           f"constant width={sharp['interval_score_constant_width']:.1f}  "
           f"skill={sharp['interval_score_skill_vs_constant']:+.3f}")

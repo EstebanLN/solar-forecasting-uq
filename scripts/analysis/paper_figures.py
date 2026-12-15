@@ -220,7 +220,6 @@ def fig_timeseries() -> None:
     import torch
     from solar_uq.data import (
         GraphSeqDataset, TargetNormalizer, make_loader,
-        read_history_steps_from_manifest,
     )
     from solar_uq.models.graphsage_lstm import (
         GraphSAGE_LSTM, build_edge_index_8n, build_weighted_knn_edge_index,
@@ -273,7 +272,6 @@ def fig_timeseries() -> None:
     PATCHES_ROOT = paths.patch_dir("elpaso", patch)
 
     test_man = pd.read_parquet(SITE_DIR / "manifest_test.parquet")
-    L        = read_history_steps_from_manifest(test_man)
     test_ds  = GraphSeqDataset(test_man, PATCHES_ROOT, normalizer)
     loader   = make_loader(test_ds, batch_size=64, shuffle=False, num_workers=0,
                            device=DEVICE)

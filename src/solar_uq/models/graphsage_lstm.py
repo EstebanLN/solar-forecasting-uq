@@ -76,7 +76,6 @@ def build_weighted_knn_edge_index(patch: int, k: int) -> tuple[torch.Tensor, tor
         edge_index  : (2, N*k) LongTensor
         edge_weight : (N*k,)   FloatTensor — 1 / d(u, v)
     """
-    N = patch * patch
     coords = [(r, c) for r in range(patch) for c in range(patch)]
 
     edges: list[tuple[int, int]] = []

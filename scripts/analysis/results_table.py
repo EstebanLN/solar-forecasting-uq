@@ -213,7 +213,6 @@ def _load_sarima_runs(runs_dir: Path) -> list[dict]:
         site = d.get("site")
         for key, res in d.get("results", {}).items():
             tm   = res.get("test_metrics", {})
-            pers = res.get("persistence_test", {})
             records.append({
                 "model":         "SARIMA",
                 "site":          site,
