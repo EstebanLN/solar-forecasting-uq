@@ -12,7 +12,7 @@ the paper's image-rendered Eq. 6 verbatim.
 
 This is Step 2 only. Step 3 (warm-starting SGLD from the mean network and
 using this fixed sigma_a^2(x) in its likelihood) is not yet implemented —
-see docs/article/sections/conclusion.tex and docs/bitacora/bitacora.tex.
+see docs/articles/uncertainty/sections/conclusion.tex and docs/bitacora/bitacora.tex.
 
 Usage (from project root):
     .venv/bin/python scripts/uq/variance_net.py --arch resnet --site uniandes --hours_ahead 3 --seed 42

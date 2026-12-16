@@ -11,7 +11,12 @@ from solar_uq.data import make_loader
 
 
 class InputStd(torch.nn.Module):
-    """Standardise the satellite tensor (B, L, C, H, W) per band, then call the model."""
+    """Standardise the satellite tensor (B, L, C, H, W) per band, then call the model.
+
+    A second satellite input, ConvGraph's neighbour patches (B, L, K, C, H, W), carries the
+    same bands and is standardised with the same statistics. Fusion's tabular input
+    (B, L, D) passes through unchanged.
+    """
 
     def __init__(self, model, mu, sd):
         super().__init__()
@@ -20,6 +25,7 @@ class InputStd(torch.nn.Module):
         self.register_buffer("sd", torch.as_tensor(sd, dtype=torch.float32).reshape(1, 1, -1, 1, 1).clone())
 
     def forward(self, x, *rest):
+        rest = [(r - self.mu.unsqueeze(2)) / self.sd.unsqueeze(2) if r.dim() == 6 else r for r in rest]
         return self.m((x - self.mu) / self.sd, *rest)
 
 
