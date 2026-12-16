@@ -13,7 +13,7 @@ distinct line style (required secondary encoding).
 Usage:  .venv/bin/python scripts/analysis/sgld_multichain_figure.py
 Outputs in results/figures/:  sgld_predictions.png, sgld_rhat_ess.png, sgld_rmse.png
 """
-import glob, json
+import argparse, glob, json
 from pathlib import Path
 import numpy as np
 import matplotlib; matplotlib.use("Agg")
@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 from solar_uq import paths
 from solar_uq.mcmc_diag import split_rhat, ess_bulk
 
+argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
 OUT = paths.FIGURES
 OUT.mkdir(parents=True, exist_ok=True)
 run = sorted(glob.glob(str(paths.RUNS / "graphsage_sgld_multichain" / "*") + "/"))[-1]

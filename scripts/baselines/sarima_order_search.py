@@ -14,10 +14,10 @@ Mitigations here:
 """
 from __future__ import annotations
 
+import argparse
 import ctypes
 import gc
 import itertools
-import sys
 import time
 
 import pandas as pd
@@ -28,7 +28,9 @@ import warnings
 from solar_uq import paths
 warnings.filterwarnings("ignore")
 
-SITE = sys.argv[1] if len(sys.argv) > 1 else "elpaso"
+_p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+_p.add_argument("site", nargs="?", default="elpaso", choices=["elpaso", "uniandes"])
+SITE = _p.parse_args().site
 
 MANIFEST_DIR = paths.MANIFESTS
 RESULTS_DIR  = paths.RESULTS

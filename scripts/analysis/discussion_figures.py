@@ -192,6 +192,8 @@ def fig_patch_snapshot(channel: int = 1) -> None:
 
 
 if __name__ == "__main__":
+    import argparse
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     print("Generating Fig 4: diurnal GHI profile ...")
     fig_diurnal_profile()
     print("Generating Fig 5: autocorrelation of GHI ...")
