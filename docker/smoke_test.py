@@ -53,11 +53,11 @@ def main() -> int:
         ok = False
 
     import solar_uq
-    from solar_uq.zoo import PROJECT_ROOT
+    from solar_uq import paths
 
-    print(f"[ok] solar_uq from {Path(solar_uq.__file__).parent}, PROJECT_ROOT={PROJECT_ROOT}")
-    for sub in ("data/datasets", "data/patches_v1", "data/ground_aligned", "runs"):
-        p = PROJECT_ROOT / sub
+    print(f"[ok] solar_uq from {Path(solar_uq.__file__).parent}, PROJECT_ROOT={paths.PROJECT_ROOT}")
+    for p in (paths.MANIFESTS, paths.PATCHES, paths.GROUND_ALIGNED, paths.NEIGHBOR_POOL, paths.RUNS, paths.RESULTS):
+        sub = paths.rel(p)
         print(f"[{'ok' if p.exists() else '--'}] {sub}" + ("" if p.exists() else " (not mounted)"))
 
     print("SMOKE TEST", "PASSED" if ok else "FAILED")

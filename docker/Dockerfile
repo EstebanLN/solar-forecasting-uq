@@ -50,14 +50,13 @@ RUN --mount=type=bind,source=docker/wheelhouse,target=/wheelhouse \
  && pip install --no-index --find-links /wheelhouse --no-deps --force-reinstall \
         -r /tmp/requirements.overlap.txt
 
-# The package is installed editable so solar_uq.zoo.PROJECT_ROOT resolves to
-# /workspace, where data/, runs/ and logs/ are mounted.
+# The package is installed editable so solar_uq.paths.PROJECT_ROOT resolves to
+# /workspace, where data/, runs/, results/ and logs/ are mounted.
 WORKDIR /workspace
 COPY pyproject.toml README.md CITATION.cff ./
 COPY src ./src
 RUN pip install --no-index --no-deps --no-build-isolation -e .
 
-COPY configs ./configs
 COPY scripts ./scripts
 COPY tests ./tests
 COPY docker/smoke_test.py ./docker/smoke_test.py

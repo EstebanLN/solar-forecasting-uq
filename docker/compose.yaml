@@ -26,4 +26,5 @@ services:
     volumes:
       - ../data:/workspace/data:ro
       - ../runs:/workspace/runs
+      - ../results:/workspace/results
       - ../logs:/workspace/logs
