@@ -43,6 +43,10 @@ ENV PATH=/opt/venv/bin:$PATH
 # requirements.overlap.txt lists the copies that won in the working venv; they are
 # reinstalled last. Verified 2026-11-23: the result matches the working venv file
 # for file (54,724 files; only gpustat's generated _version.py differs).
+# pytest and its two pure-Python dependencies were added to the lock on 2026-12-16 (the
+# working venv already had them), so the image runs tests/ offline. Rebuilt and checked
+# that day with Docker Desktop on Windows (WSL2): smoke test, every script's --help and
+# the test suite pass with --network none.
 COPY docker/requirements.lock.txt docker/requirements.overlap.txt /tmp/
 RUN --mount=type=bind,source=docker/wheelhouse,target=/wheelhouse \
     pip install --no-index --find-links /wheelhouse --no-deps \
