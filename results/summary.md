@@ -25,7 +25,7 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 |---|---|---|---|
 | Persistence | 412.4 | 0.000 | — |
 | SARIMA | 132.2 | 0.680 | — |
-| MLP (Optuna) | 217.1 ±4.9 | 0.474 ±0.012 | 2/3 |
+| MLP (Optuna) | 218.9 ±4.7 | 0.469 ±0.011 | 3/3 ✓ |
 | ResNet+LSTM (Optuna v2) | 175.8 ±8.0 | 0.574 ±0.019 | 3/3 ✓ |
 | GraphSAGE+LSTM (Optuna v2) | 169.3 ±2.8 | 0.589 ±0.007 | 3/3 ✓ |
 | ConvGraph+LSTM | 172.4 ±11.4 | 0.582 ±0.028 | 3/3 ✓ |
@@ -39,7 +39,7 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 |---|---|---|---|
 | Persistence | 566.4 | 0.000 | — |
 | SARIMA | 131.2 | 0.768 | — |
-| MLP (Optuna) | 276.6 ±9.1 | 0.512 ±0.016 | 2/3 |
+| MLP (Optuna) | 274.2 ±7.7 | 0.516 ±0.014 | 3/3 ✓ |
 | ResNet+LSTM (Optuna v2) | 241.0 ±19.8 | 0.575 ±0.035 | 3/3 ✓ |
 | GraphSAGE+LSTM (Optuna v2) | 236.4 ±21.6 | 0.583 ±0.038 | 3/3 ✓ |
 | ConvGraph+LSTM | 215.6 ±1.0 | 0.619 ±0.002 | 3/3 ✓ |
