@@ -115,6 +115,10 @@ def parse_args() -> argparse.Namespace:
                         "negative log-posterior, so the chains start at the posterior mode instead of the "
                         "early-stopped checkpoint")
     p.add_argument("--map_lr", type=float, default=1e-3, help="Adam step for --map_start_epochs")
+    p.add_argument("--hold_lr_after_burn_in", action="store_true",
+                   help="decay the step from --sgld_lr to --sgld_lr_final over the burn-in only, then keep "
+                        "it constant. With a step that keeps decaying the chains target a distribution that "
+                        "changes while they are monitored, and the slow directions slow down further")
     p.add_argument("--precond_freeze_epochs", type=int, default=None,
                    help="epochs during which the preconditioner adapts (default: --burn_in)")
     p.add_argument("--sgld_sigma2", type=float, default=1.0,
@@ -235,7 +239,7 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
         _map_start(model, sampled, masks, lora_info, train_loader, val_loader, normalizer, DEVICE, two,
                    lik_scale, l1_reg, sgld_wd, args, chain_idx)
 
-    total_steps = args.epochs * max(1, len(train_loader))
+    total_steps = (args.burn_in if args.hold_lr_after_burn_in else args.epochs) * max(1, len(train_loader))
     opt = SGLD(sampled, lr=args.sgld_lr, weight_decay=sgld_wd,
                lr_final=args.sgld_lr_final, total_steps=total_steps,
                schedule=args.sgld_schedule, gamma=args.sgld_gamma, precond=args.precond,
@@ -395,6 +399,7 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
                      "n_monitor": n_mon, "val_every": args.val_every,
                      "sgld_lr": args.sgld_lr, "sgld_lr_final": args.sgld_lr_final,
                      "sgld_schedule": args.sgld_schedule, "sgld_gamma": args.sgld_gamma,
+                     "hold_lr_after_burn_in": bool(args.hold_lr_after_burn_in),
                      "warm_start_ckpt": paths.rel(mean_ckpt_path), "parallel": True,
                      "chain_data_order": bool(args.chain_data_order),
                      "map_start": ({"epochs": args.map_start_epochs, "lr": args.map_lr}
@@ -443,6 +448,7 @@ def main():
           f"{'chain_only='+str(args.chain_only) if args.chain_only >= 0 else 'all-sequential'}")
     print(f"  chains={args.n_chains} epochs={args.epochs} burn_in={args.burn_in} "
           f"| lr {args.sgld_lr:.1e}->{args.sgld_lr_final:.1e} poly(gamma={args.sgld_gamma})"
+          f"{' over the burn-in, then constant' if args.hold_lr_after_burn_in else ''}"
           f"{' | pSGLD' if args.precond else ''}", flush=True)
 
     DATASET_ROOT = paths.MANIFESTS

@@ -35,3 +35,17 @@ def test_plain_sgld_step_is_unchanged():
     torch.set_rng_state(state)
     expected = start - 1e-3 * (grad + 0.5 * start) + (2e-3) ** 0.5 * torch.randn_like(start)
     torch.testing.assert_close(theta.detach(), expected)
+
+
+def test_step_decays_to_lr_final_then_holds():
+    theta = torch.zeros(3, requires_grad=True)
+    opt = SGLD([theta], lr=1e-3, lr_final=2e-4, total_steps=50)
+    steps = []
+    for _ in range(120):
+        opt.zero_grad()
+        (theta ** 2).sum().backward()
+        steps.append(opt._lr_at(opt.param_groups[0]))
+        opt.step()
+    assert steps[0] == 1e-3
+    assert all(a >= b for a, b in zip(steps[:51], steps[1:51]))
+    assert np.allclose(steps[50:], 2e-4)

@@ -40,6 +40,10 @@
 # MAP_EPOCHS=N first moves every chain to the posterior mode with N epochs of Adam on the
 # same negative log-posterior (sgld_multichain.py --map_start_epochs; tag _map<N>).
 #
+# HOLD_LR=1 decays the step from SGLD_LR to SGLD_LR_FINAL over the burn-in only and then keeps
+# it at SGLD_LR_FINAL (sgld_multichain.py --hold_lr_after_burn_in; tag _hold<SGLD_LR_FINAL>).
+# EPOCHS=N lengthens the chains beyond the protocol's 2500 (tag _ep<N>); the burn-in stays 500.
+#
 # Safety: waits for free VRAM, then runs a short smoke test (2 chains, 8
 # epochs) and launches the real run only if the smoke test wrote its
 # diagnostics. Both go to separate output roots.
@@ -48,7 +52,7 @@ ARCH=$1; SITE=$2; H=$3; SEED=$4; ROUND=${5:-}
 cd "$(dirname "$0")/../.." || exit 1
 source scripts/uq/ram_guard.sh
 
-N_CHAINS=4; EPOCHS=2500; BURN_IN=500
+N_CHAINS=4; EPOCHS=${EPOCHS:-2500}; BURN_IN=500
 if [ "${PRECOND:-0}" = 1 ]; then
   [ -n "${SGLD_LR:-}" ] || { echo "!!! PRECOND=1 necesita SGLD_LR"; exit 1; }
   SGLD_LR_FINAL=${SGLD_LR_FINAL:-$(python3 -c "print(${SGLD_LR}/10)")}
@@ -76,6 +80,8 @@ ORDER_ARG=""
 if [ "${CHAIN_DATA_ORDER:-0}" = 1 ]; then ORDER_ARG="--chain_data_order"; TAG="${TAG}_indep"; fi
 if [ "${PRECOND:-0}" = 1 ]; then SGLD="$SGLD --precond"; TAG="${TAG}_psgld_lr${SGLD_LR}"; fi
 if [ "${MAP_EPOCHS:-0}" != 0 ]; then SGLD="$SGLD --map_start_epochs $MAP_EPOCHS"; TAG="${TAG}_map${MAP_EPOCHS}"; fi
+if [ "${HOLD_LR:-0}" = 1 ]; then SGLD="$SGLD --hold_lr_after_burn_in"; TAG="${TAG}_hold${SGLD_LR_FINAL}"; fi
+[ "$EPOCHS" != 2500 ] && TAG="${TAG}_ep${EPOCHS}"
 SMOKE_MAP=""; [ "${MAP_EPOCHS:-0}" != 0 ] && SMOKE_MAP="--map_start_epochs 2"   # the smoke test only checks the path
 ROOT=runs/sgld_protocol/${ARCH}_${TAG}
 LOG=logs/sgld_protocol_${ARCH}_${TAG}_${SITE}_h${H}_s${SEED}
