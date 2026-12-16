@@ -11,3 +11,6 @@ results/*.csv linguist-generated
 # Run summaries arrive by rsync from the Linux compute machines with LF endings;
 # keep LF in the working copy so a pull does not mark them all as modified.
 runs/**/*.json text eol=lf
+
+# Shell scripts run on Linux (compute machines, Docker image); keep LF even in a Windows checkout.
+*.sh text eol=lf
