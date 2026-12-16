@@ -60,7 +60,8 @@ preparation). See [`CITATION.cff`](CITATION.cff).
 │   ├── training/         #   train_resnet_lstm, train_graphsage_lstm (fixed-config baselines)
 │   ├── tuning/           #   tune_<model> (Optuna) and refit_draws (re-train the best config)
 │   ├── uq/               #   sgld, sgld_multichain, deep_ensemble, mc_dropout, swag,
-│   │                     #   variance_net, combined_uq, lottery_ticket, run_sgld_protocol.sh
+│   │                     #   variance_net, combined_uq, lottery_ticket, run_sgld_protocol.sh,
+│   │                     #   run_lottery_grid.sh, run_swag_grid.sh
 │   ├── analysis/         #   audit_runs, results_table, paired_comparison, figures
 │   └── check_gpu.py
 ├── src/solar_uq/         # Core package: datasets, models, training, metrics, UQ, zoo;
@@ -146,6 +147,13 @@ search for one `(site, horizon, seed)` combination and writes a run directory un
 # Uncertainty: deep ensemble + per-member variance network, then the combined band
 .venv/bin/python scripts/uq/variance_net.py --arch resnet --site uniandes --hours_ahead 1 --seed 42 --optuna_version v2
 .venv/bin/python scripts/uq/combined_uq.py --arch resnet --site uniandes --hours_ahead 1 --optuna_version v2
+
+# Uncertainty grids: one protocol for every architecture, site, horizon and seed {1,7,42};
+# several workers on one machine share the cells (argument 1 = worker id)
+bash scripts/uq/run_lottery_grid.sh 1 "mlp resnet graphsage convgraph fusion_resnet fusion_graphsage"
+bash scripts/uq/run_swag_grid.sh 1 "mlp resnet graphsage convgraph fusion_resnet fusion_graphsage"
+INPUT_STD=1 LORA_RANK=8 CHAIN_DATA_ORDER=1 bash scripts/uq/run_sgld_protocol.sh mlp uniandes 6 42 0
+.venv/bin/python scripts/uq/swag.py --arch mlp --site uniandes --hours_ahead 6 --multi --swa_lr <selected>
 ```
 
 Aggregate all completed runs, compare models on the same test sample, and run the tests:
