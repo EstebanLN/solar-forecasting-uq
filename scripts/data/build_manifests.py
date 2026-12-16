@@ -229,7 +229,7 @@ def main() -> None:
                     "horizon_hours":    h_hours,
                     "history_steps":    L,
                     "history_hours":    HIST_HOURS,
-                    "mcmipf_root":      str(MCMIPF_ROOT),
+                    "mcmipf_root":      paths.rel(MCMIPF_ROOT),
                     "notes": (
                         "Multi-horizon manifest. "
                         "Satellite patches extracted on-the-fly by the training script."
