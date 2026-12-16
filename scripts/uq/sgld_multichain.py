@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from pathlib import Path
 
@@ -132,6 +133,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--ckpt_every", type=int, default=25,
                    help="write a partial chain_{i}.npz every N epochs so a crash cannot "
                         "discard days of sampling; 0 = only save when the chain finishes")
+    p.add_argument("--resume", action="store_true",
+                   help="continue each chain from <run_dir>/chain_<i>_state.pt (parameters, sampler "
+                        "state, step counter and trace, written every --ckpt_every epochs) when it exists")
     p.add_argument("--num_workers", type=int, default=0)
     p.add_argument("--day_threshold", type=float, default=20.0)
     p.add_argument("--runs_root", default=None)
@@ -235,7 +239,9 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
     # Negative log-posterior: the likelihood term carries the FULL dataset.
     # Without this factor the sampled density is ~prior, not posterior.
     lik_scale = n_train / (2.0 * args.sgld_sigma2)
-    if args.map_start_epochs > 0:
+    state_path = run_dir / f"chain_{chain_idx}_state.pt" if run_dir is not None else None
+    resume = bool(args.resume and state_path is not None and state_path.is_file())
+    if args.map_start_epochs > 0 and not resume:
         _map_start(model, sampled, masks, lora_info, train_loader, val_loader, normalizer, DEVICE, two,
                    lik_scale, l1_reg, sgld_wd, args, chain_idx)
 
@@ -249,8 +255,23 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
     n_mon_ = (x_mon[0] if isinstance(x_mon, (tuple, list)) else x_mon).shape[0]
     mon_preds = np.empty((args.epochs, n_mon_), dtype=np.float64)
     val_rmse_day = []   # (epoch_recorded, value)
-    t0 = time.time()
-    for ep in range(args.epochs):
+    start_ep, t_prev = 0, 0.0
+    if resume:
+        st = torch.load(state_path, map_location=DEVICE, weights_only=True)
+        model.load_state_dict(st["model"])
+        opt.load_state_dict(st["opt"])
+        opt._t = int(st["t"])
+        start_ep, t_prev = int(st["epoch"]), float(st["seconds"])
+        mon_preds[:start_ep] = st["mon_preds"].numpy()
+        val_rmse_day = list(zip(st["val_eps"].tolist(), st["val_vals"].tolist()))
+        # A fresh noise stream and minibatch order for the continuation: reusing the chain's
+        # initial seed would replay the noise of its first epochs.
+        seed_everything(args.seed * 1000 + 17 * (chain_idx + 1) + 7919 * start_ep)
+        if args.chain_data_order:
+            train_loader.generator.manual_seed(args.seed * 1000 + 17 * (chain_idx + 1) + 7919 * start_ep)
+        print(f"    [chain {chain_idx}] resumed at epoch {start_ep} from {state_path.name}", flush=True)
+    t0 = time.time() - t_prev
+    for ep in range(start_ep, args.epochs):
         model.train()
         if lora_info is not None:
             lora.freeze_norm_stats(model)
@@ -287,8 +308,21 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
             _save_chain_npz(run_dir, chain_idx,
                             {"mon_preds": mon_preds[:ep + 1], "val_rmse_day": val_rmse_day,
                              "seconds": time.time() - t0}, done=False)
+            _save_chain_state(state_path, ep + 1, model, opt, mon_preds, val_rmse_day, time.time() - t0)
     return {"mon_preds": mon_preds, "val_rmse_day": val_rmse_day,
             "seconds": time.time() - t0}
+
+
+def _save_chain_state(path: Path, epoch: int, model, opt, mon_preds, val_rmse_day, seconds) -> None:
+    """Everything needed to continue a chain after a crash, written atomically."""
+    eps = [e for e, _ in val_rmse_day]
+    vals = [v for _, v in val_rmse_day]
+    tmp = path.with_suffix(".tmp")
+    torch.save({"epoch": epoch, "model": model.state_dict(), "opt": opt.state_dict(), "t": opt._t,
+                "mon_preds": torch.from_numpy(mon_preds[:epoch].copy()),
+                "val_eps": torch.tensor(eps, dtype=torch.int64),
+                "val_vals": torch.tensor(vals, dtype=torch.float64), "seconds": seconds}, tmp)
+    os.replace(tmp, path)
 
 
 def _save_chain_npz(run_dir: Path, idx: int, res: dict, done: bool = True) -> None:
@@ -539,6 +573,7 @@ def main():
                         train_loader, val_loader, x_mon, normalizer, len(train_ds),
                         run_dir=run_dir)
         _save_chain_npz(run_dir, args.chain_only, res)
+        (run_dir / f"chain_{args.chain_only}_state.pt").unlink(missing_ok=True)   # the npz is final
         print(f"[chain {args.chain_only}] done in {res['seconds']:.0f}s → {run_dir}/chain_{args.chain_only}.npz",
               flush=True)
         return

@@ -44,6 +44,10 @@
 # it at SGLD_LR_FINAL (sgld_multichain.py --hold_lr_after_burn_in; tag _hold<SGLD_LR_FINAL>).
 # EPOCHS=N lengthens the chains beyond the protocol's 2500 (tag _ep<N>); the burn-in stays 500.
 #
+# Every chain writes its full state (parameters, sampler, step counter, trace) every 25 epochs.
+# RESUME_RUN_DIR=<run dir> continues an interrupted run with the same settings: chains whose npz is
+# complete are kept, the others continue from their last state (sgld_multichain.py --resume).
+#
 # Safety: waits for free VRAM, then runs a short smoke test (2 chains, 8
 # epochs) and launches the real run only if the smoke test wrote its
 # diagnostics. Both go to separate output roots.
@@ -89,6 +93,7 @@ LOG=logs/sgld_protocol_${ARCH}_${TAG}_${SITE}_h${H}_s${SEED}
 ram_wait ${RAM_MIN:-12000} 200 ${RAM_TIMEOUT:-86400} || exit 1
 gpu_wait 4000 604800 || exit 1
 
+[ -n "${RESUME_RUN_DIR:-}" ] && SKIP_SMOKE=1
 if [ "${SKIP_SMOKE:-0}" != 1 ]; then
   echo "=== smoke $ARCH $TAG $SITE h$H s$SEED $(date +%F_%T) ==="
   .venv/bin/python -u scripts/uq/sgld_multichain.py --arch $ARCH --site $SITE --hours_ahead $H --seed $SEED \
@@ -101,15 +106,19 @@ if [ "${SKIP_SMOKE:-0}" != 1 ]; then
   echo "=== prueba OK $(date +%F_%T) ==="
 fi
 
-RUN_DIR=$ROOT/${SITE}_H$((H*6))_seed${SEED}_$(date -u +%Y%m%d_%H%M%S)
+RUN_DIR=${RESUME_RUN_DIR:-$ROOT/${SITE}_H$((H*6))_seed${SEED}_$(date -u +%Y%m%d_%H%M%S)}
 mkdir -p "$RUN_DIR"
 COMMON="--arch $ARCH --site $SITE --hours_ahead $H --seed $SEED --n_chains $N_CHAINS --epochs $EPOCHS --burn_in $BURN_IN $SGLD $TICKET_ARG $LORA_ARG $ORDER_ARG --run_dir $RUN_DIR"
-echo "=== corrida real en $RUN_DIR $(date +%F_%T) ==="
+echo "=== corrida real en $RUN_DIR $(date +%F_%T) ${RESUME_RUN_DIR:+(retomada)} ==="
 for c in $(seq 0 $((N_CHAINS-1))); do
+  if .venv/bin/python -c "import numpy as np,sys; sys.exit(0 if bool(np.load(sys.argv[1])['complete']) else 1)" \
+       "$RUN_DIR/chain_$c.npz" 2>/dev/null; then
+    echo "--> cadena $c ya completa"; continue
+  fi
   gpu_wait 4000 604800 || exit 1
   ram_wait ${RAM_MIN:-12000} 200 ${RAM_TIMEOUT:-86400} || exit 1
   echo "--> cadena $c $(date +%F_%T)"
-  .venv/bin/python -u scripts/uq/sgld_multichain.py $COMMON --chain_only $c > ${LOG}_chain$c.log 2>&1 &
+  .venv/bin/python -u scripts/uq/sgld_multichain.py $COMMON --resume --chain_only $c >> ${LOG}_chain$c.log 2>&1 &
   sleep 1200          # deja que la cadena construya datos y reserve VRAM antes de medir la siguiente
 done
 wait

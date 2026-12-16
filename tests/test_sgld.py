@@ -49,3 +49,39 @@ def test_step_decays_to_lr_final_then_holds():
     assert steps[0] == 1e-3
     assert all(a >= b for a, b in zip(steps[:51], steps[1:51]))
     assert np.allclose(steps[50:], 2e-4)
+
+
+def test_chain_state_round_trip(tmp_path):
+    import importlib.util, sys
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "sgld_multichain", Path(__file__).resolve().parents[1] / "scripts" / "uq" / "sgld_multichain.py")
+    mc = importlib.util.module_from_spec(spec)
+    sys.modules["sgld_multichain"] = mc
+    spec.loader.exec_module(mc)
+
+    def make():
+        torch.manual_seed(0)
+        m = torch.nn.Linear(3, 1)
+        return m, SGLD(m.parameters(), lr=1e-3, lr_final=2e-4, total_steps=20, precond=True, precond_freeze=10)
+
+    model, opt = make()
+    for _ in range(15):
+        opt.zero_grad()
+        model(torch.ones(4, 3)).pow(2).mean().backward()
+        opt.step()
+    mon = np.arange(12.0).reshape(6, 2)
+    path = tmp_path / "chain_0_state.pt"
+    mc._save_chain_state(path, 3, model, opt, mon, [(0, 1.5), (2, 2.5)], 9.0)
+
+    model2, opt2 = make()
+    st = torch.load(path, weights_only=True)
+    model2.load_state_dict(st["model"])
+    opt2.load_state_dict(st["opt"])
+    opt2._t = int(st["t"])
+    assert opt2._t == 15 and int(st["epoch"]) == 3
+    for p, q in zip(model.parameters(), model2.parameters()):
+        assert torch.equal(p, q)
+        assert torch.equal(opt.state[p]["v"], opt2.state[q]["v"])
+    assert np.array_equal(st["mon_preds"].numpy(), mon[:3])
+    assert st["val_vals"].tolist() == [1.5, 2.5]
