@@ -5,7 +5,9 @@
 #   1) step search: steps LRS at 6 h, seed 42, both sites (family <arch>_swag_lrsweep);
 #      the step with the lowest mean validation daytime CRPS is written to selected_lr.json.
 #   2) grid: that step on {elpaso, uniandes} x {6,3,1} h x {42,1,7} (family <arch>_swag).
-#   MultiSWAG mixes the three seeds of a cell afterwards (swag.py --multi), where all three runs are.
+#   3) MultiSWAG (swag.py --multi): as soon as the three seeds of a cell are done here, their bands
+#      are mixed into <arch>_swag/multi_<site>_h<h>_M3_lr<step>. A cell whose seeds ran on two machines
+#      is mixed after copying the missing runs' val/test predictions and summary (no .pt) and rerunning.
 # Workers share jobs through atomic mkdir locks.
 #   bash scripts/uq/run_swag_grid.sh <worker_id> "<arch> <arch> ..." [python]
 cd "$(dirname "$0")/../.." || exit 1
@@ -50,6 +52,26 @@ print(best)
 PY
 }
 
+multi_done() {   # family site h lr
+  $PY - "$@" <<'PY'
+import glob, json, sys
+fam, site, h, lr = sys.argv[1:]
+for f in glob.glob(f"runs/{fam}/multi_{site}_h{h}_M3_*/summary.json"):
+    if abs(json.load(open(f))["protocol"]["swa_lr"] - float(lr)) < 1e-12:
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+run_multi() {   # arch site h lr ; mixes once all REPORT_SEEDS are done (CPU only, seconds)
+  local arch=$1 site=$2 h=$3 lr=$4 fam=${1}_swag
+  multi_done $fam $site $h $lr && return
+  for seed in 42 1 7; do is_done $fam $site $(( h * 6 )) $seed $lr || return; done
+  echo "=== $(date "+%F %T") w$W multiswag ${fam}_${site}_h${h}_lr${lr}"
+  $PY -u scripts/uq/swag.py --arch $arch --site $site --hours_ahead $h --multi \
+    --swa_lr $lr --family $fam $PROTO >> logs/swag_multi_${fam}.log 2>&1
+}
+
 run_job() {   # family arch site h seed lr ; returns 0 if it ran something
   local fam=$1 arch=$2 site=$3 h=$4 seed=$5 lr=$6 H=$(( $4 * 6 ))
   local job=${fam}_${site}_h${h}_s${seed}_lr${lr}
@@ -82,7 +104,7 @@ while true; do
     if [ -z "$lr" ]; then waiting=1; continue; fi
     for h in 6 3 1; do for site in elpaso uniandes; do for seed in 42 1 7; do
       run_job ${arch}_swag $arch $site $h $seed $lr && did=1
-    done; done; done
+    done; run_multi $arch $site $h $lr; done; done
   done
   if [ $did = 0 ]; then
     [ $waiting = 1 ] || ls -d $LOCKS/*/ 2>/dev/null | while read d; do [ -e $d/SIN_CKPT ] || echo x; done | grep -q x || break
