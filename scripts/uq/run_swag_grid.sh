@@ -1,10 +1,14 @@
 #!/bin/bash
-# SWAG grid (author, 2026-12-16), same protocol for every architecture:
+# SWAG grid, same protocol for every architecture and horizon (family <arch>_swag):
 #   20 SGD epochs at a constant step, rank 20, 30 samples, scale 0.5, starting from the tuned
 #   checkpoint of the cell (--require_ckpt: a cell without it here is marked SIN_CKPT, not retrained).
-#   1) step search: steps LRS at 6 h, seed 42, both sites (family <arch>_swag_lrsweep);
-#      the step with the lowest mean validation daytime CRPS is written to selected_lr.json.
-#   2) grid: that step on {elpaso, uniandes} x {6,3,1} h x {42,1,7} (family <arch>_swag).
+#   For each horizon (6, 3, 1 h):
+#   1) step search: every step in LRS on seed 42 at both sites. The step with the lowest mean
+#      validation daytime CRPS over the two sites is chosen for that architecture and horizon and
+#      written to <arch>_swag/selected_lr_h<h>.json. Test metrics play no part in the choice.
+#      (A single step chosen at 6 h degraded the MLP at 3 h and 1 h, on validation too, 2026-12-17.)
+#   2) grid: the chosen step on seeds 1 and 7 at both sites; the seed-42 run of the search at that
+#      step is the seed-42 cell, so it is not repeated.
 #   3) MultiSWAG (swag.py --multi): as soon as the three seeds of a cell are done here, their bands
 #      are mixed into <arch>_swag/multi_<site>_h<h>_M3_lr<step>. A cell whose seeds ran on two machines
 #      is mixed after copying the missing runs' val/test predictions and summary (no .pt) and rerunning.
@@ -14,7 +18,7 @@ cd "$(dirname "$0")/../.." || exit 1
 source scripts/uq/ram_guard.sh
 W=$1; ARCHS=$2; PY=${3:-.venv/bin/python}
 LOCKS=logs/_swag_grid_locks; mkdir -p $LOCKS
-LRS="3e-4 1e-3 3e-3 1e-2 3e-2"
+LRS="1e-4 3e-4 1e-3 3e-3 1e-2 3e-2"
 PROTO="--swa_epochs 20 --rank 20 --n_samples 30 --scale 0.5 --require_ckpt"
 
 is_done() {   # family site H seed lr
@@ -29,25 +33,27 @@ sys.exit(1)
 PY
 }
 
-selected_lr() {   # arch -> prints the chosen step once the search is complete
-  $PY - "$1" "$LRS" <<'PY'
+selected_lr() {   # arch h -> prints the chosen step once the search at that horizon is complete
+  $PY - "$1" "$2" "$LRS" <<'PY'
 import glob, json, sys
-arch, lrs = sys.argv[1], sys.argv[2].split()
-crps = {}
+arch, h, lrs = sys.argv[1], int(sys.argv[2]), sys.argv[3].split()
+crps, runs = {}, {}
 for lr in lrs:
     vals = []
     for site in ("elpaso", "uniandes"):
-        for f in glob.glob(f"runs/{arch}_swag_lrsweep/{site}_H36_*_seed42_*/summary.json"):
+        hit = None
+        for f in sorted(glob.glob(f"runs/{arch}_swag/{site}_H{h * 6}_*_seed42_*/summary.json")):
             s = json.load(open(f))
             if "final_val" in s and abs(s["protocol"]["swa_lr"] - float(lr)) < 1e-12:
-                vals.append(s["final_val"]["crps_day"]); break
-    if len(vals) < 2:
-        sys.exit(0)
+                hit = (f, s["final_val"]["crps_day"])          # newest run of the step
+        if hit is None:
+            sys.exit(0)
+        runs.setdefault(lr, []).append(hit[0].split("/")[-2]); vals.append(hit[1])
     crps[lr] = sum(vals) / 2
 best = min(crps, key=crps.get)
-json.dump(dict(rule="lowest mean validation daytime CRPS over both sites, 6 h, seed 42",
-               mean_val_crps_day=crps, selected=float(best)),
-          open(f"runs/{arch}_swag_lrsweep/selected_lr.json", "w"), indent=2)
+json.dump(dict(rule=f"lowest mean validation daytime CRPS over both sites, {h} h, seed 42",
+               mean_val_crps_day=crps, runs=runs, selected=float(best)),
+          open(f"runs/{arch}_swag/selected_lr_h{h}.json", "w"), indent=2)
 print(best)
 PY
 }
@@ -97,14 +103,17 @@ run_job() {   # family arch site h seed lr ; returns 0 if it ran something
 while true; do
   did=0; waiting=0
   for arch in $ARCHS; do
-    for lr in $LRS; do for site in elpaso uniandes; do
-      run_job ${arch}_swag_lrsweep $arch $site 6 42 $lr && did=1
-    done; done
-    lr=$(selected_lr $arch)
-    if [ -z "$lr" ]; then waiting=1; continue; fi
-    for h in 6 3 1; do for site in elpaso uniandes; do for seed in 42 1 7; do
-      run_job ${arch}_swag $arch $site $h $seed $lr && did=1
-    done; run_multi $arch $site $h $lr; done; done
+    for h in 6 3 1; do
+      for lr in $LRS; do for site in elpaso uniandes; do
+        run_job ${arch}_swag $arch $site $h 42 $lr && did=1
+      done; done
+      lr=$(selected_lr $arch $h)
+      if [ -z "$lr" ]; then waiting=1; continue; fi
+      for site in elpaso uniandes; do
+        for seed in 1 7; do run_job ${arch}_swag $arch $site $h $seed $lr && did=1; done
+        run_multi $arch $site $h $lr
+      done
+    done
   done
   if [ $did = 0 ]; then
     [ $waiting = 1 ] || ls -d $LOCKS/*/ 2>/dev/null | while read d; do [ -e $d/SIN_CKPT ] || echo x; done | grep -q x || break
