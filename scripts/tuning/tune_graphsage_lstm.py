@@ -51,6 +51,7 @@ from solar_uq.models.graphsage_lstm import (
 )
 from solar_uq.models.fusion.fusion_graphsage_lstm import FusionGraphSAGE_LSTM
 from solar_uq.train import seed_everything, train_one_model, eval_model
+from solar_uq.provenance import provenance
 
 
 # ------------------------------------------------------------------
@@ -473,6 +474,7 @@ def main() -> None:
     n_params = int(sum(p.numel() for p in best_model.parameters()))
 
     summary = {
+        "provenance": provenance(),
         "run_name":    run_name,
         "study_name":  STUDY_NAME,
         "site":        args.site,

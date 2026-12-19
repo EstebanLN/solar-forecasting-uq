@@ -63,6 +63,7 @@ from solar_uq.loaders import FusionPatchSeqDataset, FusionGraphSeqDataset
 from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.train import seed_everything, train_one_model, eval_model
 from solar_uq.zoo import build_model as zoo_build_model
+from solar_uq.provenance import provenance
 
 # Optuna run directory -> model. "arch" selects the model and dataset;
 # "fusion" selects the surface-fused variant.
@@ -298,6 +299,7 @@ def refit_cell(args, cfg: dict, rec: dict) -> None:
         )
 
         summary = {
+            "provenance": provenance(),
             "run_name": run_name,
             "study_name": src_summary.get("study_name"),
             "site": site,

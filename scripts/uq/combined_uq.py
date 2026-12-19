@@ -49,6 +49,7 @@ from solar_uq.variance_net import gamma_params, aleatoric_variance, make_varianc
 from solar_uq.run_select import REPORT_SEEDS, best_members
 
 from solar_uq.zoo import SAT_ONLY_RUNS, build_model
+from solar_uq.provenance import provenance
 
 Z = {"80": 1.281552, "90": 1.644854, "95": 1.959964}
 
@@ -292,6 +293,7 @@ def main():
     run_dir = OUT_ROOT / f"{args.site}_H{H}_L{L}_P{args.patch}_{args.arch}_{args.optuna_version}_M{len(seeds)}"
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "summary.json").write_text(json.dumps({
+        "provenance": provenance(),
         "method": "combined_uq", "arch": args.arch, "site": args.site,
         "optuna_version": args.optuna_version,
         "temporal": {"horizon_hours": horizon, "history_steps": L, "horizon_steps_H": H},

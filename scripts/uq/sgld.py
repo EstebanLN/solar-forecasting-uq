@@ -12,7 +12,7 @@ Protocol
 2. Instantiate the model and WARM-START it from the Optuna-trained checkpoint
    (default), so SGLD samples the local posterior around the good solution
    rather than trying to train from scratch under the tiny SGLD step size
-   (fresh init underfits at sgld_lr=1e-5 -- pass --fresh_init to force it).
+   (fresh init underfits -- pass --fresh_init to force it).
 3. Run SGLD burn-in (default 20 epochs, samples discarded) to let the Langevin
    noise equilibrate into the local posterior.
 4. Run SGLD sampling (default 10 checkpoints × 5 epochs apart).
@@ -49,9 +49,11 @@ from solar_uq.data import (
 )
 from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.train import seed_everything
+from solar_uq.sgld import active_dropout, likelihood_scale
 from solar_uq.train_sgld import train_sgld
 from solar_uq.run_select import find_optuna_best_params
 from solar_uq.zoo import SAT_ONLY_RUNS, build_model
+from solar_uq.provenance import provenance
 
 
 # ---------------------------------------------------------------------------
@@ -71,25 +73,15 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--optuna_version",  default="v2", choices=["v1", "v2"],
                    help="Which Optuna run to read best_params from")
     # SGLD hyperparameters
-    p.add_argument("--sgld_lr",         type=float, default=1e-7,
-                   help="SGLD step size ε. Default 1e-7, calibrated on "
-                        "full-resolution data: each epoch is ~3.4k SGLD steps "
-                        "(54k train samples / batch 16), so the per-step Langevin "
-                        "noise accumulates over many more steps than the original "
-                        "1e-5 (set for a much smaller/subsampled setup) assumed. "
-                        "Verified sweep from a warm-started backbone (Uniandes "
-                        "ResNet 1h): 1e-5 diverges (train loss 0.9->78 in 4 "
-                        "epochs), 1e-6 degrades the fit toward the predict-mean "
-                        "floor (ensemble skill ~0.03), 1e-7 keeps train loss "
-                        "stable at the backbone level (~0.36) with ensemble "
-                        "skill 0.184 (>= backbone 0.175) and a non-degenerate "
-                        "sigma_epi (~17 W/m^2).")
+    p.add_argument("--sgld_lr",         type=float, default=1e-8,
+                   help="SGLD step size ε on the full negative log-posterior (the "
+                        "protocol's value; larger steps leave the solution)")
     p.add_argument("--sgld_lr_final",   type=float, default=None,
-                   help="If set, decay the SGLD step size geometrically from "
+                   help="If set, decay the SGLD step size from "
                         "--sgld_lr to this value over all steps (Welling & Teh "
                         "decreasing schedule → the chain converges instead of "
                         "random-walking off the mode). Recommended for a proper "
-                        "long run, e.g. --sgld_lr 1e-7 --sgld_lr_final 1e-8.")
+                        "long run, e.g. --sgld_lr 1e-8 --sgld_lr_final 1e-9.")
     p.add_argument("--sgld_schedule",   type=str, default="poly", choices=["poly", "geom"],
                    help="Decreasing-step-size schedule shape. 'poly' (default) is "
                         "the valid Welling & Teh polynomial schedule "
@@ -99,45 +91,24 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--sgld_gamma",      type=float, default=0.55,
                    help="Polynomial-schedule exponent gamma in (0.5, 1]; smaller "
                         "decays more slowly (keeps exploring longer). Default 0.55.")
-    p.add_argument("--sgld_prior_precision", type=float, default=100.0,
-                   help="Gaussian prior precision for the SGLD confining term "
-                        "(NOT the Optuna-tuned Adam weight_decay). The chain's "
-                        "relaxation timescale to its confined equilibrium is "
-                        "~1/(sgld_lr * precision) steps, so precision must "
-                        "satisfy sgld_lr * precision * total_epochs >> 1 to "
-                        "actually confine the chain within the sampling "
-                        "budget -- reusing Optuna's Adam weight_decay "
-                        "(~1e-6) or an under-scaled precision like 1e-2 "
-                        "leaves an effectively unconfined random walk that "
-                        "diverges over 1000+ epochs (empirically verified: "
-                        "1e-2 -> val_rmse_day explodes into the "
-                        "thousands/tens-of-thousands by epoch ~150; "
-                        "100-1000 -> stays within ~20%% of the persistence "   # %% : argparse interpolates help
-                        "baseline over 150 epochs)")
+    p.add_argument("--sgld_prior_precision", type=float, default=10.0,
+                   help="precision of the zero-mean Gaussian prior on the weights (NOT the "
+                        "Adam weight_decay tuned by Optuna)")
+    p.add_argument("--sgld_sigma2",     type=float, default=1.0,
+                   help="observation noise variance in normalised target units")
+    p.add_argument("--clip_grad_norm",  type=float, default=0.0,
+                   help="0 = off; clipping biases a Langevin sampler")
     p.add_argument("--burn_in",         type=int, default=20,
-                   help="Epochs to discard before collecting samples. Default 20 "
-                        "(warm-start): the chain starts AT the Optuna-trained mode, "
-                        "so burn-in only needs to let the Langevin noise equilibrate "
-                        "into the local posterior, not train from scratch. The "
-                        "confined-chain relaxation timescale is ~1/(sgld_lr*prior) "
-                        "= ~1000 steps << one epoch (~3.4k steps), so 20 epochs is "
-                        "well past equilibration. (A prior fresh-init attempt with a "
-                        "much longer schedule underfit badly: at sgld_lr=1e-5, plain "
-                        "SGD-like updates cannot train a net from random init in any "
-                        "practical epoch budget -- train loss stayed at the "
-                        "predict-the-mean floor. Warm-start fixes this at the root.)")
+                   help="Epochs to discard before collecting samples. One chain cannot show "
+                        "that it was enough: use sgld_multichain.py for R-hat and ESS")
     p.add_argument("--sample_every",    type=int, default=5,
-                   help="Epochs between consecutive checkpoint saves. Default 5: "
-                        "the sample autocorrelation time near the mode is "
-                        "~1/(sgld_lr*prior) ~ 1000 steps (~0.3 epoch), so 5-epoch "
-                        "spacing (~17k steps) yields well-decorrelated samples.")
+                   help="Epochs between consecutive checkpoint saves")
     p.add_argument("--n_samples",       type=int, default=10,
                    help="Number of posterior checkpoints to collect")
     p.add_argument("--fresh_init",      action="store_true",
                    help="Start SGLD from a fresh random init instead of warm-starting "
-                        "from the Optuna checkpoint. NOT recommended: at sgld_lr=1e-5 "
-                        "the chain cannot train from scratch and underfits. Kept only "
-                        "to reproduce the original (broken) behaviour if ever needed.")
+                        "from the Optuna checkpoint. NOT recommended: the SGLD step is too "
+                        "small to train from scratch")
     # Training misc
     p.add_argument("--num_workers",     type=int, default=0)
     p.add_argument("--day_threshold",   type=float, default=20.0)
@@ -203,29 +174,10 @@ def main() -> None:
         raise FileNotFoundError(
             "Warm-start requested (default) but the Optuna run has no usable "
             "checkpoint on this machine. Either run where the .pt exists, or "
-            "pass --fresh_init (not recommended — underfits at sgld_lr=1e-5)."
+            "pass --fresh_init (not recommended — underfits)."
         )
     l1_reg           = float(best_params.get("l1_reg", 0.0))
-    adam_weight_decay = float(best_params.get("weight_decay", 1e-4))
     batch_size       = int(best_params.get("batch_size", 32))
-    # Prior precision (Gaussian prior N(0, 1/lambda) confining term):
-    #   fresh-init: a strong prior (--sgld_prior_precision, default 100) is
-    #     needed to keep the from-scratch chain from diverging over a long run.
-    #   warm-start: the chain starts at the trained mode, which sits far from
-    #     zero; a strong zero-centred prior would drag the weights back toward
-    #     zero (gradient lambda*theta) and destroy the fit (verified: lambda=100
-    #     makes train loss climb and val explode). We therefore sample under the
-    #     SAME weak Gaussian prior the backbone was trained with (Adam's tuned
-    #     weight_decay), so SGLD samples the local posterior consistent with the
-    #     point estimate rather than a different, over-regularised one. Override
-    #     with --sgld_prior_precision if given explicitly.
-    if args.fresh_init:
-        sgld_weight_decay = args.sgld_prior_precision
-    else:
-        sgld_weight_decay = (
-            args.sgld_prior_precision if args.sgld_prior_precision != 100.0
-            else adam_weight_decay
-        )
 
     # ------------------------------------------------------------------
     # Dataset & loaders
@@ -288,8 +240,7 @@ def main() -> None:
     print(f"  Model params: {n_params:,}")
 
     if args.fresh_init:
-        print("  Init: FRESH random (--fresh_init) -- NOT recommended, underfits at "
-              "sgld_lr=1e-5")
+        print("  Init: FRESH random (--fresh_init) -- NOT recommended, underfits")
     else:
         # Warm-start: load the Optuna-trained weights so SGLD samples the
         # LOCAL posterior around the good solution instead of trying (and
@@ -321,7 +272,9 @@ def main() -> None:
         sgld_lr_final=args.sgld_lr_final,
         sgld_schedule=args.sgld_schedule,
         sgld_gamma=args.sgld_gamma,
-        weight_decay=sgld_weight_decay,
+        prior_precision=args.sgld_prior_precision,
+        sigma2=args.sgld_sigma2,
+        grad_clip_norm=args.clip_grad_norm,
         l1_reg=l1_reg,
         burn_in=args.burn_in,
         sample_every=args.sample_every,
@@ -355,6 +308,7 @@ def main() -> None:
     }
 
     summary = {
+        "provenance": provenance(),
         "run_name":       run_name,
         "arch":           args.arch,
         "site":           args.site,
@@ -402,8 +356,12 @@ def main() -> None:
             "sgld_lr_final":      args.sgld_lr_final,
             "sgld_schedule":      args.sgld_schedule,
             "sgld_gamma":         args.sgld_gamma,
-            "sgld_weight_decay":  sgld_weight_decay,
-            "adam_weight_decay":  adam_weight_decay,
+            "prior_precision":    args.sgld_prior_precision,
+            "sigma2_normalised":  args.sgld_sigma2,
+            "likelihood_scale":   likelihood_scale(len(train_ds), args.sgld_sigma2),
+            "clip_grad_norm":     args.clip_grad_norm,
+            "l1_reg":             l1_reg,
+            "dropout":            active_dropout(model),
             "burn_in":         args.burn_in,
             "sample_every":    args.sample_every,
             "n_samples":       args.n_samples,

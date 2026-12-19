@@ -39,6 +39,7 @@ from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.models.resnet_lstm import ResNetLSTM
 from solar_uq.models.fusion.fusion_resnet_lstm import FusionResNetLSTM
 from solar_uq.train import seed_everything, train_one_model, eval_model
+from solar_uq.provenance import provenance
 
 
 # ------------------------------------------------------------------
@@ -432,6 +433,7 @@ def main() -> None:
     n_params = int(sum(p.numel() for p in best_model.parameters()))
 
     summary = {
+        "provenance": provenance(),
         "run_name":    run_name,
         "study_name":  STUDY_NAME,
         "site":        args.site,

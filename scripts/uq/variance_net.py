@@ -45,6 +45,7 @@ from solar_uq.train import seed_everything
 from solar_uq.variance_net import gamma_nll_loss, gamma_params, aleatoric_variance, make_variance_model
 from solar_uq.run_select import scan_cell_runs, pick_best
 from solar_uq.zoo import SAT_ONLY_RUNS, build_model
+from solar_uq.provenance import provenance
 
 
 def parse_args() -> argparse.Namespace:
@@ -286,6 +287,7 @@ def main() -> None:
     corr = float(np.corrcoef(abs_resid, sigma_a)[0, 1]) if len(abs_resid) > 1 else float("nan")
 
     summary = {
+        "provenance": provenance(),
         "run_name": run_name,
         "arch": args.arch,
         "site": args.site,

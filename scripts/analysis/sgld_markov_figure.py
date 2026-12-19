@@ -6,6 +6,9 @@ figure (advisor's request). Three panels:
   (C) test performance (RMSE_day) of the SGLD ensemble vs. backbone vs.
       persistence — shows the estimator is far worse than its own starting point.
 
+Record only: the runs these figures show predate the likelihood fix of 2026-10-27 (SGLD_SCALE in
+solar_uq.known_defects), so they illustrate the faulty sampler, not the behaviour of SGLD.
+
 Usage:
     .venv/bin/python scripts/analysis/sgld_markov_figure.py <sgld_run_dir> [--out path.png]
 

@@ -13,8 +13,9 @@
 #
 # Fixed on 2026-11-12: four chains of 2500 epochs with a 500-epoch burn-in, the
 # length the advisor asked for and the one the FlatMLP runs of 2026-11-10/11
-# already used, so those stay comparable. (The ResNet and GraphSAGE runs of
-# October used 500 epochs; they are not on this protocol.)
+# already used, so those stay comparable. (Not on this protocol: the dense ResNet run of
+# 2026-10-29 used 500 epochs, and the dense GraphSAGE run of 2026-10-06 had the right
+# length but a mis-scaled likelihood; see solar_uq.known_defects.)
 #
 # Chains run as separate processes (sgld_multichain.py --chain_only) sharing one run
 # directory, each admitted when there is VRAM, and are combined at the end

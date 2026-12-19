@@ -12,11 +12,6 @@ value and against persistence. A configuration is 'contained' if the chain ends
 no worse than `--tol` times the warm-start error; only contained ones are worth
 a full multi-chain run with R-hat/ESS.
 
-Note on --sgld_prior_precision in the main driver: 100.0 is a SENTINEL meaning
-"reuse Adam's weight_decay" (order 1e-3..1e-6, i.e. an extremely weak prior that
-leaves the chain unconfined). This screen passes explicit precisions instead, so
-avoid exactly 100.0 as a grid value.
-
 Usage:
     .venv/bin/python scripts/uq/sgld_step_screen.py --arch mlp --site uniandes \
         --hours_ahead 6 --epochs 150
@@ -35,7 +30,7 @@ from solar_uq import paths
 from solar_uq.data import (GraphSeqDataset, PatchSeqDataset, TargetNormalizer,
                            make_loader, preload_patch_cache, read_history_steps_from_manifest)
 from solar_uq.metrics import eval_persistence
-from solar_uq.sgld import SGLD
+from solar_uq.sgld import SGLD, likelihood_scale
 from solar_uq.train import seed_everything, eval_model
 
 from solar_uq.run_select import find_optuna_best_params
@@ -129,7 +124,7 @@ def main():
     st = torch.load(ckpt, map_location=dev, weights_only=True)
     m0.load_state_dict(st.get("model_state", st))
     warm = float(eval_model(m0, val_loader, normalizer, args.day_threshold, dev)["rmse_day"])
-    lik_scale = len(train_man) / (2.0 * args.sgld_sigma2)
+    lik_scale = likelihood_scale(len(train_man), args.sgld_sigma2)
     print(f"\nSGLD SCREEN | {args.arch} {args.site} h{args.hours_ahead} | epochs={args.epochs}")
     print(f"  warm-start val_rmse_day={warm:.1f} | persistence={pers:.1f} | "
           f"contained if <= {args.tol*warm:.1f}")

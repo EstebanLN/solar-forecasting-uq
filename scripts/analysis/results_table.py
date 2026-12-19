@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from solar_uq import paths
+from solar_uq.known_defects import DEFECTS, known_defect
 from solar_uq.run_select import REPORT_SEEDS
 
 RUNS_ROOT = paths.RUNS
@@ -181,6 +182,7 @@ def _load_nn_runs(runs_dir: Path, model_label: str) -> list[dict]:
             "skill_day":     test.get("skill_day_vs_persistence"),
             "pers_rmse_day": pers_test.get("rmse_day"),
             "best_trial":    optuna.get("best_trial_number"),
+            "defect":        getattr(known_defect(runs_dir.name, run_dir.name, d.get("site")), "tag", None),
         }
     return list(latest.values())
 
@@ -225,6 +227,7 @@ def _load_sarima_runs(runs_dir: Path) -> list[dict]:
                 # SARIMA evaluates on hourly sub-samples; persistence differs
                 # from full-resolution neural-model persistence — kept separate
                 "pers_rmse_day": None,
+                "defect":        getattr(known_defect("sarima", run_dir.name, site), "tag", None),
             })
     return records
 
@@ -248,6 +251,7 @@ def _aggregate(records: list[dict]) -> pd.DataFrame:
             skill_day_std  = ("skill_day",     "std"),
             pers_rmse_day  = ("pers_rmse_day", "mean"),
             n_seeds        = ("seed",          "count"),
+            defect         = ("defect",        "first"),
         )
         .reset_index()
     )
@@ -473,6 +477,7 @@ def _save_flat_csv(records: list[dict], path: Path) -> None:
             "skill_day":   r.get("skill_day"),
             "mae_day":     r.get("mae_day"),
             "best_trial":  r.get("best_trial"),
+            "defect":      r.get("defect"),
         })
     df = pd.DataFrame(rows).sort_values(["arch", "site", "horizon", "seed"]).reset_index(drop=True)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -505,7 +510,12 @@ def _save_markdown(table: pd.DataFrame, sites: list, horizons: list, path: Path,
                 rmse_s  = _fmt(r.get("rmse_day_mean"), r.get("rmse_day_std"), ".1f")
                 skill_s = _fmt(r.get("skill_day_mean"), r.get("skill_day_std"), ".3f")
                 seeds_s = _seeds_status(int(r.get("n_seeds", 0)), model)
-                lines.append(f"| {model} | {rmse_s} | {skill_s} | {seeds_s} |")
+                mark = " †" if isinstance(r.get("defect"), str) else ""
+                lines.append(f"| {model}{mark} | {rmse_s} | {skill_s} | {seeds_s} |")
+    found = {d for d in table["defect"].dropna().unique()}
+    if found:
+        lines.append("\n† Record only, not a result: produced before a bug was fixed.")
+        lines += [f"{d.tag}: {d.reason}." for d in DEFECTS if d.tag in found]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

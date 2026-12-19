@@ -85,3 +85,94 @@ def test_chain_state_round_trip(tmp_path):
         assert torch.equal(opt.state[p]["v"], opt2.state[q]["v"])
     assert np.array_equal(st["mon_preds"].numpy(), mon[:3])
     assert st["val_vals"].tolist() == [1.5, 2.5]
+
+
+# --- The two sampling loops, not just the optimizer ---------------------------------------
+# A closed-form check of SGLD alone passed while both loops handed it a mean-reduced MSE, i.e. a
+# likelihood under-weighted by n/(2 sigma^2). These run the loops on a Bayesian linear
+# regression whose posterior is known.
+
+N, PRIOR = 200, 10.0
+
+
+class _Linear(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.w = torch.nn.Parameter(torch.zeros(2))
+
+    def forward(self, x):
+        return x @ self.w
+
+
+def _regression():
+    from torch.utils.data import DataLoader, TensorDataset
+    from solar_uq.data import TargetNormalizer
+    g = torch.Generator().manual_seed(0)
+    x = torch.randn(N, 2, generator=g)
+    y = x @ torch.tensor([1.0, -0.5]) + torch.randn(N, generator=g)
+    precision = x.T @ x + PRIOR * torch.eye(2)
+    mean = torch.linalg.solve(precision, x.T @ y)
+    cov = torch.linalg.inv(precision)
+    ds = TensorDataset(x, y)
+    train = DataLoader(ds, batch_size=N // 2, shuffle=True, generator=torch.Generator().manual_seed(1))
+    return train, DataLoader(ds, batch_size=N), TargetNormalizer(0.0, 1.0), mean.numpy(), cov.numpy()
+
+
+def _assert_posterior(draws, mean, cov):
+    sd = np.sqrt(np.diag(cov))
+    assert np.all(np.abs(draws.mean(0) - mean) < 0.5 * sd), (draws.mean(0), mean)
+    np.testing.assert_allclose(draws.std(0), sd, rtol=0.25)
+
+
+def _load_multichain():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "sgld_multichain", Path(__file__).resolve().parents[1] / "scripts" / "uq" / "sgld_multichain.py")
+    mc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mc)
+    return mc
+
+
+def _run_chain(tmp_path, monkeypatch):
+    import sys
+    mc = _load_multichain()
+    train, val, norm, mean, cov = _regression()
+    monkeypatch.setattr(mc.zoo, "build_model", lambda *a, **k: _Linear())
+    ckpt = tmp_path / "start.pt"
+    torch.save(_Linear().state_dict(), ckpt)
+    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--epochs", "4000", "--burn_in", "200", "--ckpt_every", "0",
+                                      "--val_every", "4000", "--sgld_lr", "2e-4", "--sgld_lr_final", "2e-4",
+                                      "--hold_lr_after_burn_in"])
+    args = mc.parse_args()
+    args.sgld_lr_final = None                      # constant step: the target is then exact up to O(step)
+    res = mc.run_chain(0, args, {}, ckpt, 1, "cpu", train, val, torch.eye(2), norm, N)
+    return res, mean, cov                          # monitored inputs = identity, so predictions = weights
+
+
+def test_multichain_loop_samples_the_posterior(tmp_path, monkeypatch):
+    res, mean, cov = _run_chain(tmp_path, monkeypatch)
+    _assert_posterior(res["mon_preds"][200:], mean, cov)
+    assert res["target"]["prior_precision"] == PRIOR and res["target"]["likelihood_scale"] == N / 2
+    assert res["target"]["n_sampled_params"] == 2
+
+
+def test_the_check_catches_a_mean_reduced_likelihood(tmp_path, monkeypatch):
+    import pytest
+    import solar_uq.sgld as S
+    monkeypatch.setattr(S, "likelihood_scale", lambda n, sigma2=1.0: 1.0)
+    res, mean, cov = _run_chain(tmp_path, monkeypatch)
+    with pytest.raises(AssertionError):
+        _assert_posterior(res["mon_preds"][200:], mean, cov)
+
+
+def test_single_chain_loop_samples_the_posterior(tmp_path):
+    from solar_uq.train_sgld import train_sgld
+    train, val, norm, mean, cov = _regression()
+    torch.manual_seed(3)
+    out = train_sgld(_Linear(), train, val, val, norm, tmp_path, sgld_lr=2e-4, prior_precision=PRIOR,
+                     burn_in=100, sample_every=8, n_samples=400)
+    draws = np.stack([torch.load(p, weights_only=True)["model_state"]["w"].numpy()
+                      for p in sorted(tmp_path.glob("checkpoint_*.pt"))])
+    assert len(draws) == out["n_samples_collected"] == 400
+    _assert_posterior(draws, mean, cov)

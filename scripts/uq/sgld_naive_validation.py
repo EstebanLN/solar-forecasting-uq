@@ -19,7 +19,7 @@ on U. The posterior is Gaussian and known analytically:
 
 We run M=4 chains from dispersed inits, discard burn-in, and check:
   * split-R-hat per parameter  (mixing / stationarity; want < 1.01)
-  * bulk-ESS per parameter     (effective independent draws; Geyer estimator)
+  * ESS per parameter          (effective independent draws; Geyer estimator)
   * empirical posterior mean vs mu_post  (z-score = |emp-mu| / post_sd)
   * empirical posterior sd  vs diag(Sigma_post)^(1/2)  (relative error)
 
@@ -168,7 +168,7 @@ def run(args):
     print(f"  {sched} | sigma={sigma:.3g} | prior_precision alpha={alpha}")
     print("-" * 70)
     print(f"  split-R-hat:  max={rhat.max():.4f}  mean={rhat.mean():.4f}   -> {'OK' if ok_rhat else 'FAIL'} (<1.01)")
-    print(f"  bulk-ESS:     min={ess.min():.0f}   median={np.median(ess):.0f}  (of {args.n_chains*chains.shape[1]} draws)")
+    print(f"  ESS:          min={ess.min():.0f}   median={np.median(ess):.0f}  (of {args.n_chains*chains.shape[1]} draws)")
     print(f"  mean z-score: max={z_mean.max():.3f} post-sd     -> {'OK' if ok_mean else 'FAIL'} (<0.15)")
     print(f"  post-sd relerr: max={sd_relerr.max()*100:.1f}%         -> {'OK' if ok_sd else 'FAIL'} (<10%)")
     if compare:
@@ -241,7 +241,7 @@ def run(args):
         axd.axhline(1.01, color="r", ls=":", lw=1)
         axd.set_ylabel("R-hat"); axd.set_ylim(0.99, max(1.02, rhat.max() * 1.05))
         axt = axd.twinx(); axt.bar(np.arange(D) + 0.2, ess, width=0.4, color="tab:green", alpha=0.6)
-        axt.set_ylabel("bulk-ESS", color="tab:green")
+        axt.set_ylabel("ESS", color="tab:green")
         axd.set_title("(d) Per-parameter R-hat / ESS"); axd.set_xlabel("parameter")
         fig.suptitle(f"Naive SGLD validation — {'PASS' if passed else 'FAIL'} "
                      f"(max R-hat {rhat.max():.3f}, min ESS {ess.min():.0f})", fontweight="bold")

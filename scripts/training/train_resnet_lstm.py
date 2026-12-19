@@ -30,6 +30,7 @@ from solar_uq.data import (
 from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.models.resnet_lstm import ResNetLSTM
 from solar_uq.train import seed_everything, train_one_model, eval_model
+from solar_uq.provenance import provenance
 
 
 # ------------------------------------------------------------------
@@ -194,6 +195,7 @@ def main() -> None:
     )
 
     summary = {
+        "provenance": provenance(),
         "run_name": run_name,
         "site": args.site,
         "device": DEVICE,

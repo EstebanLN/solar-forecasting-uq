@@ -41,6 +41,7 @@ from solar_uq.data import make_loader
 from solar_uq.input_std import InputStd, band_stats
 from solar_uq.metrics import skill_score
 from solar_uq.train import eval_model, seed_everything, train_one_model
+from solar_uq.provenance import provenance
 
 
 def parse_args():
@@ -190,7 +191,7 @@ def main():
         torch.save(dict(theta0=theta0, masks={k: v.cpu() for k, v in masks.items()},
                         model_state=model.state_dict(), best_params=bp, row=row),
                    out / f"ticket_round{r}.pt")
-        json.dump(dict(method="lottery_ticket", arch=args.arch, site=args.site, hours_ahead=args.hours_ahead,
+        json.dump(dict(method="lottery_ticket", provenance=provenance(), arch=args.arch, site=args.site, hours_ahead=args.hours_ahead,
                        seed=args.seed, source_run=cell["run_dir"].name, n_params_total=n_total,
                        n_params_prunable=n_prunable, prune_frac=args.prune_frac,
                        max_attempts=args.max_attempts, collapse_loss=args.collapse_loss,

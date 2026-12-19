@@ -40,7 +40,7 @@ from torch.utils.data import DataLoader
 from . import paths
 from .data import TargetNormalizer
 from .metrics import metrics_from_arrays
-from .sgld import SGLD
+from .sgld import SGLD, likelihood_scale
 from .train import eval_model
 
 
@@ -56,16 +56,17 @@ def train_sgld(
     normalizer: TargetNormalizer,
     run_dir: Path,
     *,
-    sgld_lr: float = 1e-5,
+    sgld_lr: float = 1e-8,
     sgld_lr_final: float | None = None,
     sgld_schedule: str = "poly",
     sgld_gamma: float = 0.55,
-    weight_decay: float = 1e-4,
+    prior_precision: float = 10.0,
+    sigma2: float = 1.0,
     l1_reg: float = 0.0,
     burn_in: int = 500,
     sample_every: int = 100,
     n_samples: int = 10,
-    grad_clip_norm: float = 1.0,
+    grad_clip_norm: float = 0.0,
     day_threshold: float = 20.0,
     device: str = "cpu",
 ) -> Dict[str, Any]:
@@ -79,14 +80,13 @@ def train_sgld(
         normalizer:     TargetNormalizer fitted on training targets.
         run_dir:        Directory where checkpoints and logs are saved.
         sgld_lr:        SGLD step size ε (see sgld.py).
-        weight_decay:   Gaussian prior precision for the confining term (NOT
-                        the Optuna-tuned Adam weight_decay — see sgld.py and
-                        scripts/uq/sgld.py --sgld_prior_precision).
+        prior_precision: Precision of the zero-mean Gaussian prior on the weights.
+        sigma2:         Observation noise variance in normalised target units.
         l1_reg:         L1 penalty coefficient from Optuna (0.0 = disabled).
         burn_in:        Epochs to run before saving any checkpoint.
         sample_every:   Epochs between consecutive checkpoint saves.
         n_samples:      Number of checkpoints to collect.
-        grad_clip_norm: Max-norm gradient clipping (same convention as train.py).
+        grad_clip_norm: 0 = off. Clipping biases a Langevin sampler.
         day_threshold:  GHI threshold (W/m²) for daytime-only metrics.
         device:         "cuda" or "cpu".
 
@@ -106,10 +106,11 @@ def train_sgld(
     # random-walking off the mode. Default "poly" is the valid W&T polynomial
     # schedule (Sum eps=inf, Sum eps^2<inf); see sgld.py.
     total_steps = total_epochs * max(1, len(train_loader))
-    opt = SGLD(model.parameters(), lr=sgld_lr, weight_decay=weight_decay,
+    opt = SGLD(model.parameters(), lr=sgld_lr, weight_decay=prior_precision,
                lr_final=sgld_lr_final, total_steps=total_steps,
                schedule=sgld_schedule, gamma=sgld_gamma)
     loss_fn = nn.MSELoss()
+    lik_scale = likelihood_scale(len(train_loader.dataset), sigma2)
 
     checkpoint_paths: List[str] = []
     train_log: List[dict] = []
@@ -136,7 +137,8 @@ def train_sgld(
 
             opt.zero_grad(set_to_none=True)
             yhat = model(x_seq)
-            loss = loss_fn(yhat, y)
+            mse = loss_fn(yhat, y)
+            loss = lik_scale * mse
             if l1_reg > 0.0:
                 loss = loss + l1_reg * sum(p.abs().sum() for p in model.parameters())
             loss.backward()
@@ -147,7 +149,7 @@ def train_sgld(
                 grad_norms.append(float(gnorm))
 
             opt.step()
-            tr_losses.append(loss.item())
+            tr_losses.append(mse.item())
 
         phase = "burn-in" if epoch <= burn_in else "sample"
         val_m = eval_model(model, val_loader, normalizer, day_threshold, device)

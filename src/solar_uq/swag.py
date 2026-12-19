@@ -10,8 +10,8 @@ MultiSWAG (Wilson & Izmailov 2020) is the equal-weight mixture of SWAG
 Gaussians fitted from independent training runs; here the independent runs are
 the per-seed tuned models that already exist, so it costs one SWAG per seed.
 
-Why try it here: SGLD does not mix on these networks (split-R-hat ~1.2 with a
-bulk-ESS of ~8), and a deep ensemble gives only as many posterior modes as
+Why try it here: SGLD does not mix on these networks (dense ResNet-LSTM:
+split-R-hat up to 1.31, ESS of ~8), and a deep ensemble gives only as many posterior modes as
 there are seeds. SWAG gives a local Gaussian around each mode for the price of
 a few extra epochs.
 """

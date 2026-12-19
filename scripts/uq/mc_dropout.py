@@ -49,6 +49,7 @@ from solar_uq.train_sgld import _ensemble_metrics
 from solar_uq.run_select import best_members
 
 from solar_uq.zoo import SAT_ONLY_RUNS, build_model
+from solar_uq.provenance import provenance
 
 
 def dropout_of(best_params: dict) -> float:
@@ -227,6 +228,7 @@ def main() -> None:
     run_dir = OUT_ROOT / run_name
     run_dir.mkdir(parents=True, exist_ok=True)
     summary = {
+        "provenance": provenance(),
         "model": f"{args.arch}_mc_dropout", "method": "mc_dropout",
         "arch": args.arch, "site": args.site, "seed": args.seed,
         "optuna_version": args.optuna_version, "patch": args.patch,

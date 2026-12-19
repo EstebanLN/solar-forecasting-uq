@@ -1,4 +1,4 @@
-"""Markov-chain diagnostics: split-R-hat and bulk-ESS across chains, and single-chain
+"""Markov-chain diagnostics: split-R-hat and ESS across chains, and single-chain
 autocorrelation, ESS and Geweke z (used by the SGLD Markov-chain figure).
 
 Standard implementations (Gelman et al., BDA3; Vehtari et al. 2021 for split-R-hat;
@@ -47,8 +47,10 @@ def split_rhat(chains: np.ndarray) -> np.ndarray | float:
 
 
 def ess_bulk(chains: np.ndarray) -> np.ndarray | float:
-    """Bulk effective sample size per monitored scalar, via Geyer's initial
-    positive + monotone sequence estimator on the multi-chain autocorrelation."""
+    """Effective sample size per monitored scalar, via Geyer's initial positive + monotone
+    sequence estimator on the multi-chain autocorrelation of the raw draws. Despite the name
+    it is NOT the rank-normalised split bulk-ESS of Vehtari et al. 2021, which is stricter:
+    on this project's converged chains it gives about half the minimum. Report it as "ESS"."""
     X, squeeze = _as_3d(chains)
     M, N, D = X.shape
     ess = np.empty(D)

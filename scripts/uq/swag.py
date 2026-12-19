@@ -44,6 +44,7 @@ from solar_uq.metrics import metrics_from_arrays, skill_score
 from solar_uq.run_select import REPORT_SEEDS
 from solar_uq.swag import SWAG, bn_update
 from solar_uq.train import collect_predictions, eval_model, seed_everything, train_one_model
+from solar_uq.provenance import provenance
 
 Z = {"80": 1.2816, "90": 1.6449, "95": 1.9600}
 
@@ -134,7 +135,7 @@ def run_multi(args):
     res_val = _mix(members, "val", s0["persistence_val_rmse_day"], args.day_threshold)
     name = f"multi_{args.site}_h{args.hours_ahead}_M{len(best)}_lr{args.swa_lr:g}"
     out = root / name; out.mkdir(parents=True, exist_ok=True)
-    json.dump(dict(method="multiswag", arch=args.arch, site=args.site, hours_ahead=args.hours_ahead,
+    json.dump(dict(method="multiswag", provenance=provenance(), arch=args.arch, site=args.site, hours_ahead=args.hours_ahead,
                    seeds=sorted(best), members=[d.name for d in members], protocol=s0["protocol"],
                    final_val=res_val, final_test=res),
               open(out / "summary.json", "w"), indent=2)
@@ -231,7 +232,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out / "test_pred.npz", y=y_true, mu=mu, sigma=sigma, mu_swa=mu_swa)
     np.savez_compressed(out / "val_pred.npz", y=y_val, mu=mu_val, sigma=sigma_val)
-    summary = dict(
+    summary = dict(provenance=provenance(),
         method="swag", arch=args.arch, site=args.site, hours_ahead=args.hours_ahead, seed=args.seed,
         source_run=cell["run_dir"].name, start=pre, n_params=int(sum(p.numel() for p in swag.params)),
         protocol=dict(swa_epochs=args.swa_epochs, swa_lr=args.swa_lr, momentum=args.momentum,

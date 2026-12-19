@@ -46,7 +46,7 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 | Surface-only LSTM (Optuna) | 141.5 ±3.0 | 0.750 ±0.005 | 3/3 ✓ |
 | Fusion ResNet+LSTM | 147.9 ±7.6 | 0.739 ±0.013 | 3/3 ✓ |
 | Fusion GraphSAGE+LSTM | 143.0 ±4.2 | 0.748 ±0.007 | 3/3 ✓ |
-| ResNet+LSTM (SGLD) | 385.8 | 0.319 | — |
+| ResNet+LSTM (SGLD) † | 385.8 | 0.319 | — |
 
 ## UNIANDES
 
@@ -65,7 +65,7 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 | Surface-only LSTM (Optuna) | 216.7 ±1.5 | 0.263 ±0.005 | 3/3 ✓ |
 | Fusion ResNet+LSTM | 213.9 ±0.5 | 0.272 ±0.002 | 3/3 ✓ |
 | Fusion GraphSAGE+LSTM | 214.4 ±0.8 | 0.270 ±0.003 | 3/3 ✓ |
-| ResNet+LSTM (SGLD) | 271.8 | 0.075 | — |
+| ResNet+LSTM (SGLD) † | 271.8 | 0.075 | — |
 | ResNet+LSTM (v1, record only) | 245.2 ±3.6 | 0.166 ±0.012 | 3/3 ✓ |
 | GraphSAGE+LSTM (v1, record only) | 248.6 ±3.3 | 0.154 ±0.011 | 3/3 ✓ |
 
@@ -102,6 +102,9 @@ Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest v
 | Surface-only LSTM (Optuna) | 239.8 ±7.9 | 0.491 ±0.017 | 3/3 ✓ |
 | Fusion ResNet+LSTM | 236.7 ±8.6 | 0.497 ±0.018 | 3/3 ✓ |
 | Fusion GraphSAGE+LSTM | 232.8 ±0.6 | 0.506 ±0.001 | 3/3 ✓ |
-| ResNet+LSTM (SGLD) | 854.1 | -0.814 | — |
+| ResNet+LSTM (SGLD) † | 854.1 | -0.814 | — |
 | ResNet+LSTM (v1, record only) | 296.9 ±10.5 | 0.370 ±0.022 | 3/3 ✓ |
 | GraphSAGE+LSTM (v1, record only) | 273.2 ±3.6 | 0.420 ±0.008 | 3/3 ✓ |
+
+† Record only, not a result: produced before a bug was fixed.
+SGLD_SCALE: the likelihood was a mean-reduced MSE, under-weighted by n/(2 sigma^2) (~3e4), so the chain sampled close to the prior (fixed in b604192).

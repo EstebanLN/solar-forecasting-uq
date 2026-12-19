@@ -26,6 +26,14 @@ corresponds to a defect that actually occurred in this project:
             repo cannot rebuild it. Dropping sgld_markov_diagnostics/sgld_markov_figure as "superseded" left the SGLD
             methodology note citing two such figures
   FIGMISS   a figure cited by a .tex that is not on disk at all
+  KNOWN     a run made by code later found wrong (solar_uq.known_defects): record
+            only, never evidence. The dense GraphSAGE SGLD run of October reached
+            the article as its main negative result this way
+  SGLD_LEFT chains that end far above the solution they started from, or above
+            persistence. R-hat cannot tell a wrong target from slow mixing, so a
+            person must rule out the first before reporting the second
+  NOPROV    runs that do not record the commit that produced them, so the next bug
+            could not be traced to the runs it touched
   RAW_SEL   a script that picks a run by sort order instead of run_select
 
 Exit code is 1 if anything was found, so it can gate a results build:
@@ -42,6 +50,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 from solar_uq import paths
+from solar_uq.known_defects import known_defect, run_date
 from solar_uq.run_select import REPORT_SEEDS, pick_best, scan_cell_runs  # noqa: E402
 
 # Variance nets written before this date fit the residual in physical units.
@@ -54,7 +63,9 @@ SEVERITY = {
     "FOREIGN": "ERROR", "RAW_SEL": "ERROR", "BADJSON": "ERROR",
     "STALE": "WARN", "DUP": "WARN", "THIN": "WARN", "NESTED": "ERROR", "V2GAP": "WARN",
     "FIGORPHAN": "ERROR", "FIGMISS": "ERROR",
+    "KNOWN": "WARN", "SGLD_LEFT": "WARN", "NOPROV": "WARN", "NOCKPT": "WARN",
 }
+PROVENANCE_SINCE = 20261220      # first UTC date on which every writer records its commit
 findings: list[tuple[str, str]] = []
 
 
@@ -68,11 +79,6 @@ def load(p: Path):
     except Exception as e:
         add("BADJSON", f"{p}: {e}")
         return None
-
-
-def run_date(name: str) -> int | None:
-    m = re.search(r"_(\d{8})_\d{6}$", name)
-    return int(m.group(1)) if m else None
 
 
 def cells_of(optuna_root: Path):
@@ -285,6 +291,48 @@ def audit_nested_runs() -> None:
                       f"delete the inner copy so inventories do not double-count it")
 
 
+def live_runs():
+    """(family, run directory, summary) of every run that is not archived under an underscore."""
+    for sj in sorted(paths.RUNS.rglob("summary.json")):
+        rel = sj.parent.relative_to(paths.RUNS)
+        if any(part.startswith("_") for part in rel.parts):
+            continue
+        m = load(sj)
+        if m is not None:
+            yield rel.parent.as_posix(), sj.parent, m
+
+
+def audit_code_versions() -> None:
+    no_prov, known = [], defaultdict(list)
+    for fam, d, m in live_runs():
+        defect = known_defect(fam, d.name, m.get("site"))
+        if defect:
+            known[(fam, defect)].append(d.name)
+        if (run_date(d.name) or 0) >= PROVENANCE_SINCE and not (m.get("provenance") or {}).get("git_commit"):
+            no_prov.append(f"{fam}/{d.name}")
+    for (fam, defect), names in sorted(known.items()):
+        add("KNOWN", f"{fam}: {len(names)} run(s) before {defect.fixed_on}, {defect.tag}: {defect.reason}")
+    if no_prov:
+        add("NOPROV", f"{len(no_prov)} run(s) since {PROVENANCE_SINCE}: " + ", ".join(no_prov))
+
+
+def audit_sgld_chains() -> None:
+    import numpy as np
+    for fam, d, m in live_runs():
+        pers = (m.get("diagnostics") or {}).get("persistence_val_rmse_day")
+        chains = sorted(d.glob("chain_[0-9].npz"))
+        if pers is None or not chains or known_defect(fam, d.name, m.get("site")):
+            continue
+        ends = []
+        for f in chains:
+            v = np.load(f)["val_vals"]
+            if v[-1] > 1.2 * v[0] or v[-1] > pers:
+                ends.append(f"{v[0]:.0f}->{v[-1]:.0f}")
+        if ends:
+            add("SGLD_LEFT", f"{fam}/{d.name}: {len(ends)} of {len(chains)} chains, validation RMSE_day "
+                             f"{', '.join(ends)} (persistence {pers:.0f})")
+
+
 def audit_figures() -> None:
     """Every figure our own .tex files cite must exist and be rebuildable.
 
@@ -361,6 +409,14 @@ def main() -> int:
     audit_v2_coverage()
     audit_figures()
     audit_raw_selection()
+    audit_code_versions()
+    audit_sgld_chains()
+
+    if next(paths.RUNS.rglob("*.pt"), None) is None:
+        # Checkpoints are never copied to the laptop: one note instead of one error per run.
+        n = sum(t == "DANGLING" for t, _ in findings)
+        findings[:] = [x for x in findings if x[0] != "DANGLING"]
+        add("NOCKPT", f"this machine holds no checkpoints; {n} recorded path(s) not checked, run the audit on AIA")
 
     if not findings:
         print("\nAUDIT CLEAN - no inconsistencies found.\n")

@@ -19,7 +19,9 @@ Predictive uncertainty is decomposed into an epistemic share (a **deep ensemble*
 an aleatoric share (a **Gamma-likelihood variance network**). **SGLD posterior
 sampling**, the estimator originally planned, is reported as a negative result: the
 implementation recovers a closed-form posterior (split-R-hat 1.008) but four chains do
-not mix on these networks (R-hat about 1.2, bulk-ESS about 8).
+not mix on these networks (dense ResNet-LSTM: R-hat up to 1.31, effective sample size
+about 8). Runs made before a bug was fixed stay in `runs/` as a record and are listed in
+[`known_defects.py`](src/solar_uq/known_defects.py).
 
 This repository accompanies the manuscript *"Short-Term Solar Irradiance Forecasting
 at Contrasting Colombian Sites: Graph and Convolutional Deep Learning with Multisource

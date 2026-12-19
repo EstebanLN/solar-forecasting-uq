@@ -40,6 +40,7 @@ from solar_uq.loaders.fusion_dataset import SurfaceSeqDataset, FusionPatchSeqDat
 from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.models.surface_only_lstm import SurfaceOnlyLSTM
 from solar_uq.train import seed_everything, eval_model
+from solar_uq.provenance import provenance
 
 
 def main() -> None:
@@ -196,6 +197,7 @@ def main() -> None:
     rd = OUT / f"{args.site}_H{H}_L{L}_P{args.patch}_seed{args.seed}_{ts}"
     rd.mkdir(parents=True, exist_ok=True)
     (rd / "summary.json").write_text(json.dumps({
+        "provenance": provenance(),
         "model": "surface_only_lstm", "site": args.site, "seed": args.seed,
         "patch": args.patch, "d_tab": d_tab,
         "temporal": {"horizon_hours": horizon, "history_steps": L, "horizon_steps_H": H},

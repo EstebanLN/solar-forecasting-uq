@@ -40,6 +40,7 @@ from solar_uq import paths
 from solar_uq.baselines import sarima as sarima_lib
 from solar_uq.metrics import metrics_from_arrays
 from solar_uq.run_select import REPORT_SEEDS as SEEDS
+from solar_uq.provenance import provenance
 CELLS = [(s, h) for s in ("elpaso", "uniandes") for h in (1, 3, 6)]
 FAMS = {"surface": "surface_only", "fusion_resnet": "fusion_resnet_lstm",
         "fusion_graphsage": "fusion_graphsage_lstm", "resnet": "resnet_lstm_optuna_v2",
@@ -197,7 +198,7 @@ def boot(days_sse, days_n, rng):
 
 def compare():
     rng = np.random.default_rng(20261130)
-    res = {"same_sample": {}, "paired": {}}
+    res = {"provenance": provenance(), "same_sample": {}, "paired": {}}
     print("== misma muestra (origenes en punto, y >= 20), skill_day vs persistencia")
     for site, h in CELLS:
         g = pd.read_parquet(paths(site, h)[2])["ghi"]

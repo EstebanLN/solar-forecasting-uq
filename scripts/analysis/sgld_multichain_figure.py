@@ -10,6 +10,9 @@ Palette: Okabe-Ito, validated for colour-vision deficiency (all-pairs dE OK).
 Because the CVD separation falls in the 6-8 floor band, each chain also carries a
 distinct line style (required secondary encoding).
 
+Record only: the runs these figures show predate the likelihood fix of 2026-10-27 (SGLD_SCALE in
+solar_uq.known_defects), so they illustrate the faulty sampler, not the behaviour of SGLD.
+
 Usage:  .venv/bin/python scripts/analysis/sgld_multichain_figure.py
 Outputs in results/figures/:  sgld_predictions.png, sgld_rhat_ess.png, sgld_rmse.png
 """

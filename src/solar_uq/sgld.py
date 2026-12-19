@@ -19,22 +19,20 @@ Design notes:
   decay (``schedule="geom"``) is kept only for backward compatibility — it has
   Σε_t < ∞, so it freezes the chain too fast to sample the posterior and is NOT
   a valid W&T schedule. A constant step (no lr_final) random-walks off the mode.
-- weight_decay encodes the Gaussian prior precision (σ² = 1/weight_decay).
-  It is a SEPARATE hyperparameter from the Optuna-tuned Adam weight_decay:
-  reusing Adam's value (~1e-6..1e-3) leaves the chain effectively unconfined
-  over 1000+ epochs and it diverges. Use scripts/uq/sgld.py's
-  --sgld_prior_precision (default 100.0) instead — see that script's help
-  text for the relaxation-timescale argument and the empirical verification.
+- weight_decay is the precision of the zero-mean Gaussian prior (variance 1/weight_decay). It is
+  NOT the Adam weight_decay tuned by Optuna, which lives on the scale of a mean loss.
 - n_train scaling: the CALLER must hand in the negative log-posterior, i.e.
-  loss = N/(2*sigma^2) * MSE_minibatch, together with weight_decay = prior
-  precision. An earlier version of this note claimed the learning rate could
+  loss = likelihood_scale(N, sigma^2) * MSE_minibatch, together with
+  weight_decay = prior precision. An earlier version of this note claimed the learning rate could
   "absorb" the factor N. That is wrong: Langevin dynamics
   dtheta = -grad U dt + sqrt(2) dW has stationary distribution exp(-U) for ANY
   step size, so epsilon controls discretisation error and mixing speed but not
   the target distribution. Feeding a mean-reduced MSE therefore samples a
   distribution whose likelihood term is under-weighted by a factor N (here
   ~5.5e4), which is close to the prior rather than the posterior -- the chain
-  then wanders, as observed. See scripts/uq/sgld_multichain.py.
+  then wanders, as observed. Any code that samples must take the factor from
+  likelihood_scale; tests/test_sgld.py runs both sampling loops against a known
+  posterior and fails without it.
 - Preconditioning (``precond=True``, pSGLD; Li, Chen, Carlson & Carin 2016,
   "Preconditioned SGLD for Deep Neural Networks"): a diagonal preconditioner
   G = 1 / (lambda + sqrt(V)), with V an exponential moving average of the
@@ -56,25 +54,34 @@ from __future__ import annotations
 import torch
 
 
+def likelihood_scale(n_train: int, sigma2: float = 1.0) -> float:
+    """Factor that turns a mean-reduced minibatch MSE into an unbiased estimate of the negative
+    log-likelihood of the whole training set, for Gaussian noise of variance ``sigma2`` in the
+    units of the target."""
+    return n_train / (2.0 * sigma2)
+
+
+def active_dropout(model: torch.nn.Module) -> float:
+    """Largest dropout rate in the model. The sampling loops run in train mode, so a rate above
+    0 stays active and the chain targets the dropout-averaged potential, with extra gradient noise."""
+    rates = [m.p for m in model.modules() if isinstance(m, torch.nn.Dropout)]
+    rates += [m.dropout for m in model.modules() if isinstance(m, torch.nn.LSTM)]
+    return max(rates, default=0.0)
+
+
 class SGLD(torch.optim.Optimizer):
     """Stochastic Gradient Langevin Dynamics optimizer.
 
     Args:
         params:        model parameters (same interface as any torch Optimizer)
-        lr:            SGLD step size ε. Calibrated on full-resolution data to
-                       1e-7 (see scripts/uq/sgld.py --sgld_lr): each epoch is
-                       ~3.4k steps, so the accumulated per-epoch Langevin noise
-                       is far larger than a small-/subsampled-setup heuristic
-                       (ε ≈ adam_lr*0.01 ≈ 1e-5) would suggest — 1e-5 diverges,
-                       1e-7 samples a stable warm-started local posterior.
+        lr:            SGLD step size ε, on the scale of the full negative log-posterior (the
+                       protocol decays 1e-8 -> 1e-9 on the predictive networks).
         precond:       pSGLD diagonal preconditioner (see module docstring).
         precond_alpha: EMA decay of the squared gradient.
         precond_lambda: floor added to sqrt(V).
         precond_freeze: steps after which V stops adapting (None = never; then
                        the dropped Γ term biases the chain).
-        weight_decay:  L2 prior precision (NOT the Optuna-tuned Adam
-                       weight_decay — see module docstring; default in
-                       scripts/uq/sgld.py is 100.0).
+        weight_decay:  Gaussian prior precision (see module docstring).
     """
 
     def __init__(self, params, lr: float = 1e-5, weight_decay: float = 0.0,

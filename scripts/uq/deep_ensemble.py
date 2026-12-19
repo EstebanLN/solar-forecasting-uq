@@ -45,6 +45,7 @@ from solar_uq.run_select import pick_best
 
 # Same registry and model factory as training and SGLD.
 from solar_uq.zoo import SAT_ONLY_RUNS, build_model
+from solar_uq.provenance import provenance
 
 
 def find_seed_runs(runs_root: Path, site: str, horizon_hours: float) -> dict[int, tuple[dict, str]]:
@@ -176,6 +177,7 @@ def main() -> None:
     run_dir = OUT_ROOT / run_name
     run_dir.mkdir(parents=True, exist_ok=True)
     summary = {
+        "provenance": provenance(),
         "run_name": run_name, "method": "deep_ensemble", "arch": args.arch,
         "site": args.site, "optuna_version": args.optuna_version,
         "device": DEVICE, "day_threshold": args.day_threshold,

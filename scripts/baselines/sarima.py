@@ -70,6 +70,7 @@ from solar_uq.baselines.sarima import (
     SARIMA_ORDER, SARIMA_SEASONAL_ORDER, fit_train, hourly_on_the_hour, rolling_forecasts,
 )
 from solar_uq.metrics import metrics_from_arrays, skill_score, eval_persistence
+from solar_uq.provenance import provenance
 
 RUNS_DIR    = paths.RUNS / "sarima"
 DATASET_DIR = paths.MANIFESTS
@@ -275,6 +276,7 @@ def main() -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
 
     summary = {
+        "provenance": provenance(),
         "run_name":   run_name,
         "site":       site,
         "arch":       "SARIMA",

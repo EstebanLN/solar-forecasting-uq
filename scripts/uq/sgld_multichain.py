@@ -4,9 +4,9 @@ scripts/uq/sgld_multichain.py — multi-chain SGLD with R-hat + ESS (Daniel's pr
 
 Reunión 2026-10-06: run M independent SGLD chains (default 4) for E epochs
 (default 2500) warm-started from the Optuna MAP, and diagnose convergence with
-split-R-hat and bulk-ESS — the standard multi-chain MCMC diagnostics. Prereq
-(the naive validation, scripts/uq/sgld_naive_validation.py) already PASSED, so
-the sampler is known correct; this script applies it to the predictive nets.
+split-R-hat and ESS, the standard multi-chain MCMC diagnostics. The optimizer is
+validated on closed-form posteriors in scripts/uq/sgld_naive_validation.py, and
+run_chain itself, with its likelihood scale, in tests/test_sgld.py.
 
 Parallel chains (Daniel: 4 in parallel)
 ---------------------------------------
@@ -48,7 +48,8 @@ from solar_uq.data import (
     make_loader, preload_patch_cache, read_history_steps_from_manifest,
 )
 from solar_uq.metrics import eval_persistence
-from solar_uq.sgld import SGLD
+from solar_uq.provenance import provenance
+from solar_uq.sgld import SGLD, active_dropout, likelihood_scale
 from solar_uq.train import seed_everything, eval_model
 from solar_uq.mcmc_diag import split_rhat, ess_bulk
 
@@ -87,8 +88,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--run_dir", default=None,
                    help="explicit shared run dir for parallel chains / combine")
     # SGLD hyperparameters (same meaning as scripts/uq/sgld.py)
-    p.add_argument("--sgld_lr", type=float, default=1e-7)
-    p.add_argument("--sgld_lr_final", type=float, default=1e-8)
+    p.add_argument("--sgld_lr", type=float, default=1e-8)
+    p.add_argument("--sgld_lr_final", type=float, default=1e-9)
     p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
     p.add_argument("--ticket", default=None,
                    help="ticket_round{r}.pt from scripts/uq/lottery_ticket.py: warm-start from the pruned, "
@@ -128,8 +129,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--clip_grad_norm", type=float, default=0.0,
                    help="0 = off. Clipping biases a Langevin sampler and, once the loss is "
                         "correctly scaled by n_train, a threshold of 1.0 would clip every step")
-    p.add_argument("--sgld_prior_precision", type=float, default=100.0,
-                   help="100.0 sentinel = reuse Adam weak weight_decay (warm-start); else this precision")
+    p.add_argument("--sgld_prior_precision", type=float, default=10.0,
+                   help="precision of the zero-mean Gaussian prior on the sampled parameters")
     p.add_argument("--ckpt_every", type=int, default=25,
                    help="write a partial chain_{i}.npz every N epochs so a crash cannot "
                         "discard days of sampling; 0 = only save when the chain finishes")
@@ -232,13 +233,18 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
         sampled = list(model.parameters())
 
     l1_reg = float(best_params.get("l1_reg", 0.0))
-    adam_wd = float(best_params.get("weight_decay", 1e-4))
-    sgld_wd = (adam_wd if args.sgld_prior_precision == 100.0 else args.sgld_prior_precision)
+    sgld_wd = args.sgld_prior_precision
 
     loss_fn = nn.MSELoss()
     # Negative log-posterior: the likelihood term carries the FULL dataset.
     # Without this factor the sampled density is ~prior, not posterior.
-    lik_scale = n_train / (2.0 * args.sgld_sigma2)
+    lik_scale = likelihood_scale(n_train, args.sgld_sigma2)
+    sampled_ids = {id(p) for p in sampled}
+    n_pruned = sum(int((m == 0).sum()) for p, m in (masks or []) if id(p) in sampled_ids)
+    target = {"prior_precision": sgld_wd, "sigma2_normalised": args.sgld_sigma2, "n_train": n_train,
+              "likelihood_scale": lik_scale, "l1_reg": l1_reg, "clip_grad_norm": args.clip_grad_norm,
+              "dropout": active_dropout(model),
+              "n_sampled_params": sum(p.numel() for p in sampled) - n_pruned}
     state_path = run_dir / f"chain_{chain_idx}_state.pt" if run_dir is not None else None
     resume = bool(args.resume and state_path is not None and state_path.is_file())
     if args.map_start_epochs > 0 and not resume:
@@ -307,10 +313,10 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
         if run_dir is not None and args.ckpt_every > 0 and (ep + 1) % args.ckpt_every == 0:
             _save_chain_npz(run_dir, chain_idx,
                             {"mon_preds": mon_preds[:ep + 1], "val_rmse_day": val_rmse_day,
-                             "seconds": time.time() - t0}, done=False)
+                             "seconds": time.time() - t0, "target": target}, done=False)
             _save_chain_state(state_path, ep + 1, model, opt, mon_preds, val_rmse_day, time.time() - t0)
     return {"mon_preds": mon_preds, "val_rmse_day": val_rmse_day,
-            "seconds": time.time() - t0}
+            "seconds": time.time() - t0, "target": target}
 
 
 def _save_chain_state(path: Path, epoch: int, model, opt, mon_preds, val_rmse_day, seconds) -> None:
@@ -334,7 +340,9 @@ def _save_chain_npz(run_dir: Path, idx: int, res: dict, done: bool = True) -> No
     np.savez_compressed(tmp, mon_preds=mon, val_eps=eps, val_vals=vals,
                         seconds=np.array([res["seconds"]]),
                         epochs_done=np.array([mon.shape[0]]),
-                        complete=np.array([bool(done)]))
+                        complete=np.array([bool(done)]),
+                        target=np.array(json.dumps(res.get("target"))),
+                        provenance=np.array(json.dumps(provenance())))
     tmp.replace(run_dir / f"chain_{idx}.npz")   # rename -> never a half-written npz
 
 
@@ -352,7 +360,9 @@ def _load_chains(run_dir: Path, n_chains: int) -> list:
                   f"({mon.shape[0]} epochs) - the chain did not finish", flush=True)
         chains.append({"mon_preds": mon,
                        "val_rmse_day": list(zip(d["val_eps"].tolist(), d["val_vals"].tolist())),
-                       "seconds": float(d["seconds"][0])})
+                       "seconds": float(d["seconds"][0]),
+                       "target": json.loads(str(d["target"])) if "target" in d else None,
+                       "provenance": json.loads(str(d["provenance"])) if "provenance" in d else None})
     return chains
 
 
@@ -378,13 +388,16 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
     drift = float(np.mean(vtrace[:, -1] - vtrace[:, 0]))
 
     ok_rhat = bool(np.all(rhat < 1.1))
+    # R-hat says whether the chains agree, not whether they stayed near the solution they
+    # started from; a chain that left it is the first sign of a wrong target or step.
+    left = [bool(v[-1] > 1.2 * v[0]) for v in vtrace]
     print("\n" + "=" * 70)
     print(f"MULTI-CHAIN SGLD DIAGNOSTICS — {args.arch} {args.site} h{args.hours_ahead} "
           f"({len(chains)} chains)")
     print(f"  monitored predictive function ({len(rhat)} points):")
     print(f"    split-R-hat: max={rhat.max():.3f} median={np.median(rhat):.3f}  "
           f"(<1.1 for all: {ok_rhat})")
-    print(f"    bulk-ESS:    min={ess.min():.0f} median={np.median(ess):.0f}  "
+    print(f"    ESS:         min={ess.min():.0f} median={np.median(ess):.0f}  "
           f"(of {mon.shape[0]*mon.shape[1]} draws)")
     print(f"  val RMSE_day scalar chain: R-hat={rhat_val:.3f} ESS={ess_val:.0f} "
           f"| mean drift first->last = {drift:+.1f} W/m^2")
@@ -393,6 +406,9 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
                else "chains NOT stationary / diverge (R-hat>=1.1 or large drift) "
                     "-> SGLD does not converge on this net")
     print(f"  VERDICT: {verdict}")
+    if any(left):
+        print(f"  WARNING: {sum(left)} of {len(left)} chains end >20 % above their first validation RMSE_day; "
+              "check the likelihood scale, the prior and the step before reading this as a result")
     print("=" * 70)
 
     try:
@@ -449,7 +465,12 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
             "val_rmse_day_rhat": rhat_val, "val_rmse_day_ess": ess_val,
             "val_rmse_day_drift": drift, "persistence_val_rmse_day": baseline_rmse_day,
             "all_rhat_below_1p1": ok_rhat,
+            "val_rmse_day_first": vtrace[:, 0].tolist(), "val_rmse_day_last": vtrace[:, -1].tolist(),
+            "chain_left_solution": left,
         },
+        "target": chains[0].get("target"),
+        "chain_provenance": [ch.get("provenance") for ch in chains],
+        "provenance": provenance(),
         "chain_seconds": [ch["seconds"] for ch in chains],
     }
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))

@@ -28,6 +28,7 @@ from solar_uq.data import (
 from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.models.convgraph_lstm import ConvGraphLSTM
 from solar_uq.train import seed_everything, train_one_model, eval_model
+from solar_uq.provenance import provenance
 
 FREQ_MIN = 10
 
@@ -196,6 +197,7 @@ def main() -> None:
     torch.save({"model_state": best_model.state_dict()}, ckpt)
 
     summary = {
+        "provenance": provenance(),
         "model": "convgraph_lstm",
         "site": args.site,
         "seed": args.seed,
