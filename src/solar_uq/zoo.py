@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 import torch
 
@@ -102,8 +103,12 @@ def canonical_run(arch: str, site: str, hours: int, seed: int) -> dict:
 
 
 def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
-               k_neighbors: int = 8, day_threshold: float = 20.0) -> dict:
-    """Datasets, normaliser and persistence baselines, built as the tuning scripts do."""
+               k_neighbors: int = 8, day_threshold: float = 20.0, day_only: bool = False) -> dict:
+    """Datasets, normaliser and persistence baselines, built as the tuning scripts do.
+
+    day_only keeps the samples with y >= day_threshold in the three datasets. The normaliser and
+    the tabular statistics still come from the whole training manifest, as for the mean models.
+    """
     site_dir = paths.manifest_dir(site, hours)
     patches = paths.patch_dir(site, patch)
     ground_path = paths.ground_parquet(site)
@@ -112,6 +117,9 @@ def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
     L = read_history_steps_from_manifest(mans["train"])
     normalizer = TargetNormalizer.from_train(mans["train"]["y"].astype(float).to_numpy())
     ground = pd.read_parquet(ground_path)
+    split = mans
+    if day_only:
+        split = {k: m[m["y"] >= day_threshold].reset_index(drop=True) for k, m in mans.items()}
     d_tab = 0
     if arch in ("fusion_resnet", "fusion_graphsage"):
         tab_stats = FusionPatchSeqDataset.compute_tab_stats(
@@ -131,7 +139,7 @@ def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
         _mk = mk
         mk = lambda m: MeanPatchCache(_mk(m))
     return dict(
-        train=mk(mans["train"]), val=mk(mans["val"]), test=mk(mans["test"]),
+        train=mk(split["train"]), val=mk(split["val"]), test=mk(split["test"]),
         normalizer=normalizer, L=L, d_tab=d_tab,
         baseline_val=eval_persistence(mans["val"], ground, day_threshold),
         baseline_test=eval_persistence(mans["test"], ground, day_threshold),
@@ -176,6 +184,59 @@ def build_model(arch: str, bp: dict, patch: int, L: int, d_tab: int = 0,
             n_sage_layers=bp["n_sage_layers"], concat_agg=bp["concat_agg"],
             hidden_t=bp["hidden_t"], n_lstm_layers=bp["n_lstm_layers"], dropout=bp["dropout"])
     raise ValueError(f"arquitectura desconocida: {arch}")
+
+
+@torch.no_grad()
+def member_test_predictions(arch: str, site: str, hours: int, seeds, patch: int = 16, k_neighbors: int = 8,
+                            day_threshold: float = 20.0, device: str = "cpu", heads=None) -> dict:
+    """Test predictions (W/m^2) of the canonical tuned model of each seed, for ensembles.
+
+    Each member is evaluated on the data its own seed builds (the fusion models' tabular statistics
+    depend on it); the test targets must then agree, which is checked. `heads`, if given, maps a
+    seed to an extra model fed the same inputs (a variance net); its raw outputs are returned too.
+    """
+    from solar_uq.data import make_loader
+    two = ARCHS[arch]["two_input"]
+    out = dict(y=None, mu={}, raw={}, cells={}, persistence_test=None, L=None)
+    for s in seeds:
+        cell = canonical_run(arch, site, hours, s)
+        if cell["ckpt"] is None:
+            raise SystemExit(f"SIN_CKPT {arch} {site} h{hours} s{s}: {cell['run_dir'].name} no tiene best_model.pt")
+        D = build_data(arch, site, hours, s, patch, k_neighbors, day_threshold)
+        model = build_model(arch, cell["best_params"], patch, D["L"], D["d_tab"], k_neighbors)
+        load_state(model, cell["ckpt"])
+        model = model.to(device).eval()
+        extra = heads(s, cell, D) if heads else None
+        loader = make_loader(D["test"], 64, shuffle=False, num_workers=0, seed=0, device=device)
+        ys, mus, raws = [], [], []
+        for batch in loader:
+            x = inputs(batch, two, device)
+            mus.append(model(*x).cpu().numpy())
+            ys.append(batch[-1].numpy())
+            if extra is not None:
+                raws.append(extra(*x).cpu())
+        norm = D["normalizer"]
+        y = norm.denormalize(np.concatenate(ys))
+        if out["y"] is None:
+            out.update(y=y, persistence_test=D["baseline_test"], L=D["L"], normalizer=norm)
+        elif not np.allclose(out["y"], y, atol=1e-3):
+            raise RuntimeError(f"seed {s}: the test targets differ from the first member's")
+        out["mu"][s] = norm.denormalize(np.concatenate(mus))
+        out["cells"][s] = cell
+        if extra is not None:
+            out["raw"][s] = torch.cat(raws)
+    return out
+
+
+def variance_family(arch: str) -> str:
+    """runs/ folder of the variance networks of an architecture (older names kept)."""
+    return SAT_ONLY_RUNS[arch]["variance"] if arch in SAT_ONLY_RUNS else f"{arch}_variance"
+
+
+def inputs(batch, two_input: bool, device) -> tuple:
+    """Model inputs of a loader batch on the device (the target is the last element)."""
+    xs = batch[:2] if two_input else batch[:1]
+    return tuple(x.to(device, non_blocking=True) for x in xs)
 
 
 def load_state(model: torch.nn.Module, ckpt: Optional[Path]) -> bool:

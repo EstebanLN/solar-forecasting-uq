@@ -147,13 +147,14 @@ search for one `(site, horizon, seed)` combination and writes a run directory un
   --site elpaso --hours_ahead 6 --seed 42 --n_trials 25 --num_workers 4
 
 # Uncertainty: deep ensemble + per-member variance network, then the combined band
-.venv/bin/python scripts/uq/variance_net.py --arch resnet --site uniandes --hours_ahead 1 --seed 42 --optuna_version v2
-.venv/bin/python scripts/uq/combined_uq.py --arch resnet --site uniandes --hours_ahead 1 --optuna_version v2
+.venv/bin/python scripts/uq/variance_net.py --arch resnet --site uniandes --hours_ahead 1 --seed 42
+.venv/bin/python scripts/uq/combined_uq.py --arch resnet --site uniandes --hours_ahead 1
 
 # Uncertainty grids: one protocol for every architecture, site, horizon and seed {1,7,42};
 # several workers on one machine share the cells (argument 1 = worker id)
 bash scripts/uq/run_lottery_grid.sh 1 "mlp resnet graphsage convgraph fusion_resnet fusion_graphsage"
 bash scripts/uq/run_swag_grid.sh 1 "mlp resnet graphsage convgraph fusion_resnet fusion_graphsage"
+bash scripts/uq/run_variance_grid.sh 1 "mlp resnet graphsage convgraph fusion_resnet fusion_graphsage"
 INPUT_STD=1 LORA_RANK=8 CHAIN_DATA_ORDER=1 bash scripts/uq/run_sgld_protocol.sh mlp uniandes 6 42 0
 .venv/bin/python scripts/uq/swag.py --arch mlp --site uniandes --hours_ahead 6 --multi --swa_lr <selected>
 ```

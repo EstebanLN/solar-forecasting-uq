@@ -24,9 +24,8 @@ normalised units and sigma_a must be rescaled by the normaliser's std. This
 script assumes the NEW convention and therefore only accepts --variance_version
 v2 runs. Mixing an old run in would silently scale sigma_a wrong.
 
-Usage:
-    .venv/bin/python scripts/uq/combined_uq.py --arch resnet --site uniandes \
-        --hours_ahead 6 --optuna_version v2
+Usage (any architecture in solar_uq.zoo):
+    .venv/bin/python scripts/uq/combined_uq.py --arch fusion_resnet --site uniandes --hours_ahead 6
 """
 from __future__ import annotations
 
@@ -39,17 +38,11 @@ import pandas as pd
 import torch
 
 
-from solar_uq import paths
-from solar_uq.data import (
-    GraphSeqDataset, PatchSeqDataset, TargetNormalizer,
-    make_loader, preload_patch_cache, read_history_steps_from_manifest,
-)
-from solar_uq.metrics import eval_persistence, metrics_from_arrays, skill_score
-from solar_uq.variance_net import gamma_params, aleatoric_variance, make_variance_model
-from solar_uq.run_select import REPORT_SEEDS, best_members
-
-from solar_uq.zoo import SAT_ONLY_RUNS, build_model
+from solar_uq import paths, zoo
+from solar_uq.metrics import metrics_from_arrays, skill_score
 from solar_uq.provenance import provenance
+from solar_uq.run_select import REPORT_SEEDS
+from solar_uq.variance_net import aleatoric_variance, gamma_params, make_variance_model
 
 Z = {"80": 1.281552, "90": 1.644854, "95": 1.959964}
 
@@ -64,36 +57,10 @@ def find_variance_run(var_root: Path, site: str, horizon: float, seed: int):
         m = json.loads(sj.read_text(encoding="utf-8"))
         if m.get("site") != site or m.get("seed") != seed:
             continue
-        if m.get("horizon_hours") != horizon:
+        if float(m.get("horizon_hours", -1)) != float(horizon):
             continue
         best = (m, str(ck))          # sorted order -> last wins
     return best
-
-
-@torch.no_grad()
-def predict_members(models, loader, normalizer, device):
-    """Per-member test predictions (M, N) plus the targets (N,)."""
-    preds, y_true = [], None
-    for model in models:
-        yh, ys = [], []
-        for x_seq, y in loader:
-            yh.append(model(x_seq.to(device, non_blocking=True)).cpu().numpy())
-            if y_true is None:
-                ys.append(y.numpy())
-        preds.append(normalizer.denormalize(np.concatenate(yh)))
-        if y_true is None:
-            y_true = normalizer.denormalize(np.concatenate(ys))
-    return np.stack(preds), y_true
-
-
-@torch.no_grad()
-def predict_sigma_a(var_model, loader, normalizer, device):
-    """Per-sample aleatoric sd in W/m^2 (variance net trained in normalised units)."""
-    out = []
-    for x_seq, _ in loader:
-        alpha, lam = gamma_params(var_model(x_seq.to(device, non_blocking=True)))
-        out.append((float(normalizer.std) * torch.sqrt(aleatoric_variance(alpha, lam))).cpu().numpy())
-    return np.concatenate(out)
 
 
 def coverage(y, mu, sigma, day_mask):
@@ -169,12 +136,11 @@ def sharpness(y, mu, sigma, day_mask, level="90"):
 
 def main():
     p = argparse.ArgumentParser(description="Combined aleatoric + epistemic predictive band")
-    p.add_argument("--arch", required=True, choices=list(SAT_ONLY_RUNS))
+    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
     p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
     p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--optuna_version", default="v2", choices=["v1", "v2"])
-    p.add_argument("--device", default=("cuda" if torch.cuda.is_available() else "cpu"))
+    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
     p.add_argument("--day_threshold", type=float, default=20.0)
     p.add_argument("--variance_root", default=None)
     p.add_argument("--runs_root", default=None)
@@ -182,82 +148,45 @@ def main():
                    help="ensemble members (default: the three seeds every reported number uses)")
     args = p.parse_args()
 
-    cfg = SAT_ONLY_RUNS[args.arch]
-    horizon = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
-    DEV = args.device
-    OPTUNA_ROOT = paths.RUNS / cfg[args.optuna_version]
-    VAR_ROOT = Path(args.variance_root) if args.variance_root else paths.RUNS / f"{cfg['runs_dir']}_variance" \
-        if "runs_dir" in cfg else paths.RUNS / f"{args.arch}_lstm_variance"
+    horizon = float(args.hours_ahead)
+    DEV = "cuda" if torch.cuda.is_available() else "cpu"
+    VAR_ROOT = Path(args.variance_root) if args.variance_root else paths.RUNS / zoo.variance_family(args.arch)
     OUT_ROOT = Path(args.runs_root) if args.runs_root else paths.RUNS / f"{args.arch}_combined_uq"
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
+    seeds = sorted(args.seeds)
+    if len(seeds) < 2:
+        raise SystemExit("Need >= 2 ensemble members")
+    print(f"\nCOMBINED UQ | {args.arch} {args.site} h{args.hours_ahead} seeds {seeds} dev={DEV}")
 
-    print(f"\nCOMBINED UQ | {args.arch} {args.site} h{args.hours_ahead} optuna={args.optuna_version} dev={DEV}")
-
-    # Canonical member per seed: lowest validation RMSE, never sort order.
-    members = best_members(OPTUNA_ROOT, args.site, horizon)
-    missing = sorted(set(args.seeds) - set(members))
-    if missing:
-        raise SystemExit(f"No canonical mean checkpoint for seeds {missing} in {OPTUNA_ROOT}")
-    members = {s: members[s] for s in args.seeds}
-    if len(members) < 2:
-        raise SystemExit(f"Need >=2 mean checkpoints, found {len(members)} in {OPTUNA_ROOT}")
-    seeds = sorted(members)
-    print(f"  ensemble members: {seeds}")
-
-    SITE_DIR = paths.manifest_dir(args.site, args.hours_ahead)
-    PATCHES = paths.patch_dir(args.site, args.patch)
-    preload_patch_cache(PATCHES)
-    meta = json.loads((SITE_DIR / "dataset_meta.json").read_text())
-    H = int(meta["horizon_steps"])
-    train_man = pd.read_parquet(SITE_DIR / "manifest_train.parquet")
-    test_man = pd.read_parquet(SITE_DIR / "manifest_test.parquet")
-    L = read_history_steps_from_manifest(train_man)
-    normalizer = TargetNormalizer.from_train(train_man["y"].astype(float).to_numpy())
-    ground = pd.read_parquet(paths.ground_parquet(args.site))
-    base = eval_persistence(test_man, ground, args.day_threshold)
-
-    DS = GraphSeqDataset if cfg["dataset"] == "graph" else PatchSeqDataset
-    test_loader = make_loader(DS(test_man, PATCHES, normalizer), 64, shuffle=False,
-                              num_workers=0, seed=0, device=DEV)
-
-    models = []
-    for s in seeds:
-        bp, ck = members[s]
-        m = build_model(args.arch, bp, args.patch, L).to(DEV)
-        st = torch.load(ck, map_location=DEV, weights_only=False)
-        m.load_state_dict(st.get("model_state", st)); m.eval()
-        models.append(m)
-    preds, y_true = predict_members(models, test_loader, normalizer, DEV)
-    mu, sigma_epi = preds.mean(0), preds.std(0)
-
-    # aleatoric: average sigma_a over the per-seed variance nets available
-    sig_a_list, used = [], []
-    for s in seeds:
-        found = find_variance_run(VAR_ROOT, args.site, horizon, s)
+    def variance_head(seed, cell, D):
+        # The variance net is a swapped head on ONE specific mean model: one fitted on another
+        # run of this seed would not even load, so it must have been fitted on the canonical one.
+        found = find_variance_run(VAR_ROOT, args.site, horizon, seed)
         if not found:
-            continue
+            raise SystemExit(f"No variance net for {args.arch} {args.site} h{args.hours_ahead} seed {seed} "
+                             f"under {VAR_ROOT}: train it with scripts/uq/variance_net.py")
         vmeta, vck = found
-        bp, mck = members[s]
-        # The variance net is a swapped head on ONE specific mean model. If it was
-        # fitted on a different run of this seed its shapes will not match, so skip
-        # it loudly instead of dying on a shape mismatch halfway through the grid.
         src = vmeta.get("source_mean_ckpt")
-        if src and paths.resolve(src).resolve() != paths.resolve(mck).resolve():
-            print(f"  SKIP variance net for seed {s}: fitted on {Path(src).parent.name}, "
-                  f"but the canonical member is {Path(mck).parent.name}. Retrain with "
-                  f"scripts/uq/variance_net.py --site {args.site} --hours_ahead "
-                  f"{args.hours_ahead} --seed {s}")
-            continue
-        vm = make_variance_model(build_model(args.arch, bp, args.patch, L).to(DEV)).to(DEV)  # swapped head starts on CPU
-        st = torch.load(vck, map_location=DEV, weights_only=False)
-        vm.load_state_dict(st.get("model_state", st)); vm.eval()
-        sig_a_list.append(predict_sigma_a(vm, test_loader, normalizer, DEV))
-        used.append(s)
-    if not sig_a_list:
-        raise SystemExit(f"No variance-net checkpoints found under {VAR_ROOT} for this cell. "
-                         f"Train them first (scripts/uq/variance_net.py).")
-    sigma_a = np.mean(sig_a_list, axis=0)
-    print(f"  variance nets used (seeds): {used}")
+        if not src or paths.resolve(src).resolve() != Path(cell["ckpt"]).resolve():
+            raise SystemExit(f"variance net {Path(vck).parent.name} was fitted on {src}, not on the "
+                             f"canonical member {cell['run_dir'].name}: retrain it")
+        vm = make_variance_model(zoo.build_model(args.arch, cell["best_params"], args.patch, D["L"],
+                                                 D["d_tab"], args.k_neighbors))
+        st = torch.load(vck, map_location="cpu", weights_only=False)
+        vm.load_state_dict(st.get("model_state", st))
+        print(f"  seed {seed}: media {cell['run_dir'].name} | varianza {Path(vck).parent.name}")
+        return vm.to(DEV).eval()
+
+    P = zoo.member_test_predictions(args.arch, args.site, args.hours_ahead, seeds, args.patch,
+                                    args.k_neighbors, args.day_threshold, DEV, heads=variance_head)
+    y_true, base, L = P["y"], P["persistence_test"], P["L"]
+    preds = np.stack([P["mu"][s] for s in seeds])
+    mu, sigma_epi = preds.mean(0), preds.std(0)
+    std = float(P["normalizer"].std)
+    sig_a = [(std * torch.sqrt(aleatoric_variance(*gamma_params(P["raw"][s])))).numpy() for s in seeds]
+    sigma_a = np.mean(sig_a, axis=0)
+    used = seeds
+    H = int(round(args.hours_ahead * 6))
 
     sigma_tot = np.sqrt(sigma_a ** 2 + sigma_epi ** 2)
     day = y_true >= args.day_threshold
@@ -290,12 +219,13 @@ def main():
     np.savez_compressed(OUT_ROOT / "_tmp_arrays.npz", y=y_true, mu=mu,
                         sigma_a=sigma_a, sigma_epi=sigma_epi, day=day)
 
-    run_dir = OUT_ROOT / f"{args.site}_H{H}_L{L}_P{args.patch}_{args.arch}_{args.optuna_version}_M{len(seeds)}"
+    run_dir = OUT_ROOT / f"{args.site}_H{H}_L{L}_P{args.patch}_{args.arch}_v2_M{len(seeds)}"
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "summary.json").write_text(json.dumps({
         "provenance": provenance(),
         "method": "combined_uq", "arch": args.arch, "site": args.site,
-        "optuna_version": args.optuna_version,
+        "optuna_version": "v2",
+        "member_runs": {s: P["cells"][s]["run_dir"].name for s in seeds},
         "temporal": {"horizon_hours": horizon, "history_steps": L, "horizon_steps_H": H},
         "ensemble_seeds": seeds, "variance_net_seeds": used,
         "baselines": {"persistence_test": base},

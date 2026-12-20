@@ -37,3 +37,17 @@ def test_sat_only_registry_matches_the_zoo():
     for arch, cfg in zoo.SAT_ONLY_RUNS.items():
         assert {"v1", "v2", "sgld", "variance", "dataset"} <= set(cfg), arch
         assert cfg["v2"] == zoo.ARCHS[arch]["runs"], arch
+
+
+def test_every_architecture_takes_a_variance_head():
+    from solar_uq.variance_net import make_variance_model
+    B, L = 2, 3
+    x = {"sat": torch.randn(B, L, 16, 16, 16), "graph": torch.randn(B, L, 256, 16),
+         "tab": torch.randn(B, L, 9), "neigh": torch.randn(B, L, 8, 16, 16, 16)}
+    feed = {"mlp": ("sat",), "resnet": ("sat",), "graphsage": ("graph",), "convgraph": ("sat", "neigh"),
+            "fusion_resnet": ("sat", "tab"), "fusion_graphsage": ("graph", "tab")}
+    for arch in zoo.ARCHS:
+        m = make_variance_model(zoo.build_model(arch, BP[arch], patch=16, L=L, d_tab=9)).eval()
+        assert m(*(x[k] for k in feed[arch])).shape == (B, 2), arch
+        batch = (*(x[k] for k in feed[arch]), torch.zeros(B))
+        assert len(zoo.inputs(batch, zoo.ARCHS[arch]["two_input"], "cpu")) == len(feed[arch]), arch

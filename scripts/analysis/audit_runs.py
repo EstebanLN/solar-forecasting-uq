@@ -150,8 +150,7 @@ def audit_variance(canon: dict) -> None:
                              or Path(src).parent.name != want.parent.name):
             add("VNET_SRC", f"{d.name}: fitted on {Path(src).parent.name}, canonical member is "
                            f"{want.parent.name} -> retrain: scripts/uq/variance_net.py --arch resnet "
-                           f"--site {key[0]} --hours_ahead {int(key[1])} --seed {key[2]} "
-                           f"--optuna_version v2")
+                           f"--site {key[0]} --hours_ahead {int(key[1])} --seed {key[2]}")
 
 
 def audit_foreign_and_members(canon: dict) -> None:
