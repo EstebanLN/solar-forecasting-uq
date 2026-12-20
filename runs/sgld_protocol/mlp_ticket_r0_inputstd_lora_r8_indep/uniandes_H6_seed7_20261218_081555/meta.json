@@ -1,0 +1,1 @@
+{"persistence_val_rmse_day": 282.470628754978, "n_monitor": 64, "L": 24, "H": 6, "horizon_hours": 1.0, "warm_start_ckpt": "runs/mlp_optuna/uniandes_H6_L24_P16_seed7_20260516_111640/best_model.pt"}

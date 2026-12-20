@@ -1,0 +1,43 @@
+{
+  "arch": "fusion_graphsage",
+  "site": "uniandes",
+  "seed": 42,
+  "optuna_version": "v2",
+  "n_chains_used": 4,
+  "temporal": {
+    "horizon_hours": 6.0,
+    "history_steps": 24,
+    "horizon_steps_H": 36
+  },
+  "protocol": {
+    "n_chains": 4,
+    "epochs": 2500,
+    "burn_in": 500,
+    "n_monitor": 64,
+    "val_every": 25,
+    "sgld_lr": 1e-08,
+    "sgld_lr_final": 1e-09,
+    "sgld_schedule": "poly",
+    "sgld_gamma": 0.55,
+    "warm_start_ckpt": "runs/fusion_graphsage_lstm/uniandes_H36_L24_P16_seed42_20261114_102117/best_model.pt",
+    "parallel": true
+  },
+  "ticket": null,
+  "diagnostics": {
+    "pred_rhat_max": 1.8992056580663477,
+    "pred_rhat_median": 1.2664015008230183,
+    "pred_ess_min": 3.223179003762142,
+    "pred_ess_median": 8.878252440854194,
+    "val_rmse_day_rhat": 1.7854183471679586,
+    "val_rmse_day_ess": 3.779885090565032,
+    "val_rmse_day_drift": 40.30678611616565,
+    "persistence_val_rmse_day": 462.17602240706213,
+    "all_rhat_below_1p1": false
+  },
+  "chain_seconds": [
+    596056.1454718113,
+    597537.4535601139,
+    597524.439833641,
+    596898.0396280289
+  ]
+}

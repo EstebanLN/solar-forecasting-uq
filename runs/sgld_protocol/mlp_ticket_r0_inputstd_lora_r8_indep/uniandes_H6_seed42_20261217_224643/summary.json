@@ -1,0 +1,52 @@
+{
+  "arch": "mlp",
+  "site": "uniandes",
+  "seed": 42,
+  "optuna_version": "v2",
+  "n_chains_used": 4,
+  "temporal": {
+    "horizon_hours": 1.0,
+    "history_steps": 24,
+    "horizon_steps_H": 6
+  },
+  "protocol": {
+    "n_chains": 4,
+    "epochs": 2500,
+    "burn_in": 500,
+    "n_monitor": 64,
+    "val_every": 25,
+    "sgld_lr": 1e-08,
+    "sgld_lr_final": 1e-09,
+    "sgld_schedule": "poly",
+    "sgld_gamma": 0.55,
+    "hold_lr_after_burn_in": false,
+    "warm_start_ckpt": "runs/mlp_optuna/uniandes_H6_L24_P16_seed42_20260513_060558/best_model.pt",
+    "parallel": true,
+    "chain_data_order": true,
+    "map_start": null,
+    "precond": null
+  },
+  "ticket": "runs/mlp_lottery_inputstd/uniandes_H6_L24_P16_seed42_20261216_192315/ticket_round0.pt",
+  "lora": {
+    "rank": 8,
+    "n_last_linear": 2,
+    "alpha": 8
+  },
+  "diagnostics": {
+    "pred_rhat_max": 1.920743010451569,
+    "pred_rhat_median": 1.4326367121865724,
+    "pred_ess_min": 3.096416156300898,
+    "pred_ess_median": 6.7417112241772585,
+    "val_rmse_day_rhat": 1.287314532226595,
+    "val_rmse_day_ess": 10.343170165288708,
+    "val_rmse_day_drift": 6.883011722600358,
+    "persistence_val_rmse_day": 282.470628754978,
+    "all_rhat_below_1p1": false
+  },
+  "chain_seconds": [
+    4710.801669120789,
+    4981.181993484497,
+    4903.526305913925,
+    4616.059983730316
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "provenance": {
+    "git_commit": "125d132ed7f5d69c91fde9ca8b7093bccb8fa473",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/swag.py",
+      "--arch",
+      "resnet",
+      "--site",
+      "uniandes",
+      "--hours_ahead",
+      "6",
+      "--seed",
+      "1",
+      "--swa_lr",
+      "1e-2",
+      "--family",
+      "resnet_swag",
+      "--swa_epochs",
+      "20",
+      "--rank",
+      "20",
+      "--n_samples",
+      "30",
+      "--scale",
+      "0.5",
+      "--require_ckpt"
+    ]
+  },
+  "method": "swag",
+  "arch": "resnet",
+  "site": "uniandes",
+  "hours_ahead": 6,
+  "seed": 1,
+  "source_run": "uniandes_H36_L24_P16_seed1_20261113_111628",
+  "start": "checkpoint",
+  "n_params": 988177,
+  "protocol": {
+    "swa_epochs": 20,
+    "swa_lr": 0.01,
+    "momentum": 0.9,
+    "rank": 20,
+    "n_samples": 30,
+    "scale": 0.5
+  },
+  "persistence_test_rmse_day": 470.92567245567665,
+  "persistence_val_rmse_day": 462.17602240706213,
+  "start_point": {
+    "val_rmse_day": 287.68406315416524,
+    "test_rmse_day": 278.092316889351,
+    "test_skill_day": 0.40947726328187306
+  },
+  "swa_val_trace": [
+    444.7718177905645,
+    336.271499363987,
+    295.25484927943313,
+    420.9797285102612,
+    396.42916159505,
+    356.84896542893455,
+    333.6644654849325,
+    431.15969666841437,
+    455.40644131153596,
+    383.7660051623325,
+    458.818729187069,
+    327.08573274626985,
+    440.6455629244959,
+    423.2688127463858,
+    439.66147288587655,
+    426.68926498537525,
+    376.397632715545,
+    333.1702729136941,
+    396.0997381296969,
+    286.60461010756285
+  ],
+  "swa_mean": {
+    "val_rmse_day": 282.1739465880501,
+    "test_rmse_day": 276.8471288213499,
+    "test_skill_day": 0.412121391943426
+  },
+  "final_val": {
+    "n": 12407,
+    "rmse": 210.81507790171705,
+    "mae": 157.04450013311438,
+    "n_day": 5468,
+    "rmse_day": 278.5435925864019,
+    "mae_day": 218.80458237816143,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.3973214120115611,
+    "sigma_day_mean": 76.5888900756836,
+    "corr_sigma_abs_err_day": 0.141597682623571,
+    "coverage_day": {
+      "80": 0.24506217995610827,
+      "90": 0.3193123628383321,
+      "95": 0.38899049012435993
+    },
+    "crps_day": 183.41066968991998
+  },
+  "final_test": {
+    "n": 12075,
+    "rmse": 214.48537110445645,
+    "mae": 162.07442464508625,
+    "n_day": 5465,
+    "rmse_day": 270.78193755954334,
+    "mae_day": 220.11047861251063,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.42500068822425763,
+    "sigma_day_mean": 88.79100799560547,
+    "corr_sigma_abs_err_day": 0.27265504043419014,
+    "coverage_day": {
+      "80": 0.2583714547118024,
+      "90": 0.3390667886550778,
+      "95": 0.415736505032022
+    },
+    "crps_day": 179.42381143002376
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "method": "multiswag",
+  "arch": "mlp",
+  "site": "elpaso",
+  "hours_ahead": 1,
+  "seeds": [
+    1,
+    7,
+    42
+  ],
+  "members": [
+    "elpaso_H6_L24_P16_seed1_20261217_023646",
+    "elpaso_H6_L24_P16_seed7_20261217_025628",
+    "elpaso_H6_L24_P16_seed42_20261217_022056"
+  ],
+  "protocol": {
+    "swa_epochs": 20,
+    "swa_lr": 0.003,
+    "momentum": 0.9,
+    "rank": 20,
+    "n_samples": 30,
+    "scale": 0.5
+  },
+  "final_val": {
+    "n": 16980,
+    "rmse": 220.06943921879758,
+    "mae": 158.15465302844086,
+    "n_day": 8226,
+    "rmse_day": 300.87254402041555,
+    "mae_day": 237.99230621248273,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": -0.31374568909594225,
+    "sigma_day_mean": 184.8543701171875,
+    "corr_sigma_abs_err_day": 0.49167445481415833,
+    "coverage_day": {
+      "80": 0.562484804279115,
+      "90": 0.6810114271821055,
+      "95": 0.7834913688305373
+    },
+    "crps_day": 173.0896496913694,
+    "sigma_within_day_mean": 151.55677795410156,
+    "sigma_between_day_mean": 100.88069152832031
+  },
+  "final_test": {
+    "n": 17459,
+    "rmse": 215.7888050839924,
+    "mae": 148.0258044768241,
+    "n_day": 8598,
+    "rmse_day": 300.8762519434409,
+    "mae_day": 239.99522113766773,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": -0.46050986072480193,
+    "sigma_day_mean": 174.91395568847656,
+    "corr_sigma_abs_err_day": 0.4665839126855114,
+    "coverage_day": {
+      "80": 0.5465224470807164,
+      "90": 0.6496859734822051,
+      "95": 0.7350546638753198
+    },
+    "crps_day": 176.1688614308088,
+    "sigma_within_day_mean": 144.34498596191406,
+    "sigma_between_day_mean": 91.71052551269531
+  }
+}

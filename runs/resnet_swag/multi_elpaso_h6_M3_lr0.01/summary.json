@@ -1,0 +1,91 @@
+{
+  "method": "multiswag",
+  "provenance": {
+    "git_commit": "125d132ed7f5d69c91fde9ca8b7093bccb8fa473",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/swag.py",
+      "--arch",
+      "resnet",
+      "--site",
+      "elpaso",
+      "--hours_ahead",
+      "6",
+      "--multi",
+      "--swa_lr",
+      "1e-2",
+      "--family",
+      "resnet_swag",
+      "--swa_epochs",
+      "20",
+      "--rank",
+      "20",
+      "--n_samples",
+      "30",
+      "--scale",
+      "0.5",
+      "--require_ckpt"
+    ]
+  },
+  "arch": "resnet",
+  "site": "elpaso",
+  "hours_ahead": 6,
+  "seeds": [
+    1,
+    7,
+    42
+  ],
+  "members": [
+    "elpaso_H36_L24_P16_seed1_20261219_235830",
+    "elpaso_H36_L24_P16_seed7_20261220_033939",
+    "elpaso_H36_L24_P16_seed42_20261219_071715"
+  ],
+  "protocol": {
+    "swa_epochs": 20,
+    "swa_lr": 0.01,
+    "momentum": 0.9,
+    "rank": 20,
+    "n_samples": 30,
+    "scale": 0.5
+  },
+  "final_val": {
+    "n": 16974,
+    "rmse": 219.27802237005474,
+    "mae": 157.15058124792856,
+    "n_day": 8355,
+    "rmse_day": 278.57199898275917,
+    "mae_day": 216.2876880609226,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.520343623191317,
+    "sigma_day_mean": 55.915245056152344,
+    "corr_sigma_abs_err_day": 0.3450283203335673,
+    "coverage_day": {
+      "80": 0.18599640933572711,
+      "90": 0.24129263913824056,
+      "95": 0.2864153201675643
+    },
+    "crps_day": 188.85470184172604,
+    "sigma_within_day_mean": 46.81370162963867,
+    "sigma_between_day_mean": 27.623897552490234
+  },
+  "final_test": {
+    "n": 17429,
+    "rmse": 210.03396248086267,
+    "mae": 139.9911596459197,
+    "n_day": 8757,
+    "rmse_day": 279.0718243273495,
+    "mae_day": 205.04543589772433,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.5073027287015414,
+    "sigma_day_mean": 64.29802703857422,
+    "corr_sigma_abs_err_day": 0.38830559068888415,
+    "coverage_day": {
+      "80": 0.28971108827223935,
+      "90": 0.3703323055841041,
+      "95": 0.4307411213886034
+    },
+    "crps_day": 175.05423108993165,
+    "sigma_within_day_mean": 50.366905212402344,
+    "sigma_between_day_mean": 37.148006439208984
+  }
+}

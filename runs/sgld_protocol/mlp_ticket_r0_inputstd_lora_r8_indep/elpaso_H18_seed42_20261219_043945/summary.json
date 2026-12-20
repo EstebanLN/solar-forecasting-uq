@@ -1,0 +1,52 @@
+{
+  "arch": "mlp",
+  "site": "elpaso",
+  "seed": 42,
+  "optuna_version": "v2",
+  "n_chains_used": 4,
+  "temporal": {
+    "horizon_hours": 3.0,
+    "history_steps": 24,
+    "horizon_steps_H": 18
+  },
+  "protocol": {
+    "n_chains": 4,
+    "epochs": 2500,
+    "burn_in": 500,
+    "n_monitor": 64,
+    "val_every": 25,
+    "sgld_lr": 1e-08,
+    "sgld_lr_final": 1e-09,
+    "sgld_schedule": "poly",
+    "sgld_gamma": 0.55,
+    "hold_lr_after_burn_in": false,
+    "warm_start_ckpt": "runs/mlp_optuna/elpaso_H18_L24_P16_seed42_20260928_102810/best_model.pt",
+    "parallel": true,
+    "chain_data_order": true,
+    "map_start": null,
+    "precond": null
+  },
+  "ticket": "runs/mlp_lottery_inputstd/elpaso_H18_L24_P16_seed42_20261216_172419/ticket_round0.pt",
+  "lora": {
+    "rank": 8,
+    "n_last_linear": 2,
+    "alpha": 8
+  },
+  "diagnostics": {
+    "pred_rhat_max": 2.8621478753529423,
+    "pred_rhat_median": 1.7592202501244891,
+    "pred_ess_min": 2.496906541859817,
+    "pred_ess_median": 3.9009977232740134,
+    "val_rmse_day_rhat": 1.828014621030032,
+    "val_rmse_day_ess": 2.960507594987905,
+    "val_rmse_day_drift": -7.476327189192695,
+    "persistence_val_rmse_day": 429.60580713678365,
+    "all_rhat_below_1p1": false
+  },
+  "chain_seconds": [
+    3545.8500390052795,
+    3846.0729994773865,
+    3770.522813796997,
+    3375.003593683243
+  ]
+}

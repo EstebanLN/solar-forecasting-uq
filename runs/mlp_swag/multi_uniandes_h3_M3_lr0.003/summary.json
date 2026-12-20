@@ -1,0 +1,64 @@
+{
+  "method": "multiswag",
+  "arch": "mlp",
+  "site": "uniandes",
+  "hours_ahead": 3,
+  "seeds": [
+    1,
+    7,
+    42
+  ],
+  "members": [
+    "uniandes_H18_L24_P16_seed1_20261217_015018",
+    "uniandes_H18_L24_P16_seed7_20261217_020539",
+    "uniandes_H18_L24_P16_seed42_20261217_013733"
+  ],
+  "protocol": {
+    "swa_epochs": 20,
+    "swa_lr": 0.003,
+    "momentum": 0.9,
+    "rank": 20,
+    "n_samples": 30,
+    "scale": 0.5
+  },
+  "final_val": {
+    "n": 12407,
+    "rmse": 219.8760570317057,
+    "mae": 171.777102864662,
+    "n_day": 5356,
+    "rmse_day": 280.6481664157787,
+    "mae_day": 215.32464453599138,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.27747707351793394,
+    "sigma_day_mean": 126.3908462524414,
+    "corr_sigma_abs_err_day": 0.1620031897605972,
+    "coverage_day": {
+      "80": 0.4632188200149365,
+      "90": 0.592419716206124,
+      "95": 0.7042569081404033
+    },
+    "crps_day": 166.51201614440814,
+    "sigma_within_day_mean": 80.42972564697266,
+    "sigma_between_day_mean": 95.06005859375
+  },
+  "final_test": {
+    "n": 12075,
+    "rmse": 225.815010715273,
+    "mae": 179.38920634378496,
+    "n_day": 5402,
+    "rmse_day": 280.63882611032244,
+    "mae_day": 221.8605351768481,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.30708665046160766,
+    "sigma_day_mean": 134.03878784179688,
+    "corr_sigma_abs_err_day": 0.323432087545227,
+    "coverage_day": {
+      "80": 0.43817104776008886,
+      "90": 0.5755275823768975,
+      "95": 0.6960385042576823
+    },
+    "crps_day": 168.6353678143694,
+    "sigma_within_day_mean": 81.17743682861328,
+    "sigma_between_day_mean": 104.16248321533203
+  }
+}

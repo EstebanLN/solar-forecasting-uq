@@ -1,0 +1,1 @@
+{"persistence_val_rmse_day": 580.7740967318999, "n_monitor": 64, "L": 24, "H": 36, "horizon_hours": 6.0, "warm_start_ckpt": "runs/mlp_optuna/elpaso_H36_L24_P16_seed7_20261216_040526/best_model.pt"}
