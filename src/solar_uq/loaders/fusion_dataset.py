@@ -32,6 +32,7 @@ import torch
 from torch.utils.data import Dataset
 
 from solar_uq.data import (
+    FrameStore,
     TargetNormalizer,
     _parse_history_ts,
     filter_missing_patches,
@@ -193,6 +194,9 @@ def _precompute_fusion_index(ds) -> None:
         paths.append(locs)
         tabs.append(tab_seq)
     ds._locs = paths
+    ds._store = FrameStore.open(ds.patches_root)
+    if ds._store is not None:
+        ds._frames = ds._store.locate(ds.man["history_ts"])
     ds._tab_cache = np.stack(tabs, axis=0) if tabs else None
     ds._y_cache = np.array([ds.normalizer.normalize(float(v)) for v in ds.man["y"].astype(float)],
                            dtype=np.float64)
@@ -284,6 +288,11 @@ class FusionPatchSeqDataset(Dataset):
     def __getitem__(self, i: int) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         if self._locs is None:
             return self._item_uncached(i)
+        if self._store is not None:
+            x = self._store.sequence(self._frames[i])
+            return (torch.from_numpy(x),
+                    torch.from_numpy(self._tab_cache[i].copy()),
+                    torch.tensor(self._y_cache[i], dtype=torch.float32))
         frames = []
         for pth, slot in self._locs[i]:
             frame = load_patch_npz(pth)[slot]
@@ -478,6 +487,12 @@ class FusionGraphSeqDataset(Dataset):
     def __getitem__(self, i: int) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         if self._locs is None:
             return self._item_uncached(i)
+        if self._store is not None:
+            x = self._store.sequence(self._frames[i])
+            x = x.reshape(*x.shape[:2], -1).transpose(0, 2, 1).copy()     # (L, P*P, 16)
+            return (torch.from_numpy(x),
+                    torch.from_numpy(self._tab_cache[i].copy()),
+                    torch.tensor(self._y_cache[i], dtype=torch.float32))
         frames = []
         for pth, slot in self._locs[i]:
             frame = load_patch_npz(pth)[slot]

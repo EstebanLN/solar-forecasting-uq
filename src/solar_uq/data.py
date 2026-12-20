@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import mmap
 import random
 from dataclasses import dataclass
 from functools import lru_cache, partial
@@ -72,8 +73,64 @@ _PATCH_CACHE: dict[str, np.ndarray] = {}
 _PRELOADED_ROOTS: set[str] = set()
 
 
+class FrameStore:
+    """Every frame of a patch store in one memory-mapped array, `<patches_root>/frames.npy`.
+
+    float32 (n_hours, 6, 16, P, P), non-finite pixels already set to 0, hours in the order of
+    `frames_index.json`. Written by scripts/data/pack_patch_frames.py from the per-hour .npz
+    files, which stay the source. The datasets read it when it exists: opening L .npz files and
+    parsing L timestamps per sample, in every epoch, left the GPU idle most of the time. The
+    tensors are identical either way (tests/test_frame_store.py).
+    """
+
+    def __init__(self, patches_root: Path):
+        self.root = Path(patches_root)
+        self.hours = json.loads((self.root / "frames_index.json").read_text())
+        self._row = {h: i for i, h in enumerate(self.hours)}
+        self._frames = None
+
+    @classmethod
+    def open(cls, patches_root: Path) -> "FrameStore | None":
+        root = Path(patches_root)
+        return cls(root) if (root / "frames_index.json").exists() else None
+
+    def __getstate__(self):            # a spawned worker opens its own mapping
+        return {**self.__dict__, "_frames": None}
+
+    @property
+    def array(self) -> np.ndarray:
+        if self._frames is None:
+            self._frames = np.load(self.root / "frames.npy", mmap_mode="r")
+            if len(self._frames) != len(self.hours):
+                raise ValueError(f"{self.root}: frames.npy and frames_index.json do not match")
+        return self._frames
+
+    def locate(self, history) -> np.ndarray:
+        """(n_samples, L) frame numbers (6 * hour + slot) of the `history_ts` column; -1 = absent."""
+        memo: dict[str, int] = {}
+        out = []
+        for raw in history:
+            row = []
+            for ts_str in _parse_history_ts(raw):
+                k = memo.get(ts_str)
+                if k is None:
+                    t = pd.to_datetime(ts_str, utc=True)
+                    h = self._row.get(t.strftime("%Y%m%d_%H"))
+                    k = memo[ts_str] = -1 if h is None else 6 * h + slot_for_timestamp(t)
+                row.append(k)
+            out.append(row)
+        return np.array(out, dtype=np.int64)
+
+    def sequence(self, frames: np.ndarray) -> np.ndarray:
+        """(L, 16, P, P) float32 copy of the given frame numbers."""
+        return self.array[frames // 6, frames % 6]
+
+
 def preload_patch_cache(patches_root: Path) -> None:
     """Eagerly load every patch .npz file under *patches_root* into RAM.
+
+    With a packed store (FrameStore) the cache holds views of the memory map instead, which all
+    processes share.
 
     A full patch store is <1GB per site (P16), so it fits comfortably next to
     model/optimizer state. Call this once in the main process, before training
@@ -87,6 +144,13 @@ def preload_patch_cache(patches_root: Path) -> None:
     initialization error", so workers are avoided rather than relied upon.
     """
     patches_root = Path(patches_root)
+    store = FrameStore.open(patches_root)
+    if store is not None:
+        for i, h in enumerate(store.hours):
+            _PATCH_CACHE[str(patches_root / h[:4] / h[4:6] / f"{h}_patch.npz")] = store.array[i]
+        _PRELOADED_ROOTS.add(str(patches_root))
+        print(f"[data] Mapped {len(store.hours)} packed patch hours from {patches_root}.")
+        return
     n_loaded = 0
     for p in sorted(patches_root.rglob("*_patch.npz")):
         key = str(p)
@@ -131,6 +195,7 @@ def filter_missing_patches(manifest: pd.DataFrame, patches_root: Path) -> pd.Dat
     """
     patches_root = Path(patches_root)
     use_cache = str(patches_root) in _PRELOADED_ROOTS
+    store = FrameStore.open(patches_root)
 
     def _all_present(row) -> bool:
         for ts_str in _parse_history_ts(row["history_ts"]):
@@ -143,7 +208,10 @@ def filter_missing_patches(manifest: pd.DataFrame, patches_root: Path) -> pd.Dat
                 return False
         return True
 
-    mask = manifest.apply(_all_present, axis=1)
+    if store is not None:
+        mask = pd.Series((store.locate(manifest["history_ts"]) >= 0).all(axis=1), index=manifest.index)
+    else:
+        mask = manifest.apply(_all_present, axis=1)
     n_dropped = (~mask).sum()
     if n_dropped:
         print(f"[data] Dropped {n_dropped}/{len(manifest)} samples with missing patches.")
@@ -153,6 +221,14 @@ def filter_missing_patches(manifest: pd.DataFrame, patches_root: Path) -> pd.Dat
 # ---------------------------------------------------------------------------
 # Datasets
 # ---------------------------------------------------------------------------
+
+def _index_frames(ds) -> None:
+    """Frame numbers and normalised targets of every sample, once, when the store is packed."""
+    ds._store = FrameStore.open(ds.patches_root)
+    if ds._store is not None:
+        ds._frames = ds._store.locate(ds.man["history_ts"])
+        ds._y = [ds.normalizer.normalize(float(v)) for v in ds.man["y"]]
+
 
 class PatchSeqDataset(Dataset):
     """
@@ -169,11 +245,14 @@ class PatchSeqDataset(Dataset):
         self.patches_root = Path(patches_root)
         self.man = filter_missing_patches(manifest, self.patches_root)
         self.normalizer = normalizer
+        _index_frames(self)
 
     def __len__(self) -> int:
         return len(self.man)
 
     def __getitem__(self, i: int):
+        if self._store is not None:
+            return torch.from_numpy(self._store.sequence(self._frames[i])), torch.tensor(self._y[i], dtype=torch.float32)
         row = self.man.iloc[i]
         y = self.normalizer.normalize(float(row["y"]))
         history_ts = _parse_history_ts(row["history_ts"])
@@ -211,11 +290,16 @@ class GraphSeqDataset(Dataset):
         self.patches_root = Path(patches_root)
         self.man = filter_missing_patches(manifest, self.patches_root)
         self.normalizer = normalizer
+        _index_frames(self)
 
     def __len__(self) -> int:
         return len(self.man)
 
     def __getitem__(self, i: int):
+        if self._store is not None:
+            x = self._store.sequence(self._frames[i])             # (L, 16, P, P)
+            x = x.reshape(*x.shape[:2], -1).transpose(0, 2, 1)     # (L, P*P, 16)
+            return torch.from_numpy(x.copy()), torch.tensor(self._y[i], dtype=torch.float32)
         row = self.man.iloc[i]
         y = self.normalizer.normalize(float(row["y"]))
         history_ts = _parse_history_ts(row["history_ts"])
@@ -331,6 +415,22 @@ def _load_pool_mmap(path_str: str) -> np.ndarray:
     return np.load(path_str, mmap_mode="r")
 
 
+_POOL_HEADERS: dict[int, tuple] = {}
+
+
+def _map_pool(path_str: str) -> np.ndarray:
+    """_load_pool_mmap without parsing the .npy header again for files of a size already seen
+    (float16, (M, 6, 16, P, P) with one P per store: the size fixes M and so the header)."""
+    with open(path_str, "rb") as f:
+        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    head = _POOL_HEADERS.get(len(mm))
+    if head is None:
+        a = _load_pool_mmap(path_str)
+        head = _POOL_HEADERS[len(mm)] = (a.shape, a.dtype, a.offset)
+    shape, dtype, offset = head
+    return np.ndarray(shape, dtype, buffer=mm, offset=offset)
+
+
 @lru_cache(maxsize=2048)
 def _load_pool_cached(path_str: str) -> np.ndarray:
     """Parse a neighbour-pool .npz once and reuse it (fallback path). Works for
@@ -392,11 +492,32 @@ class NeighborPoolDataset(Dataset):
         self.k = k_neighbors
         self.normalizer = normalizer
         self.man = filter_missing_patches(manifest, self.patches_root)
+        _index_frames(self)
 
     def __len__(self) -> int:
         return len(self.man)
 
+    def _packed_item(self, i: int):
+        """Same tensors and same random draws as below, without per-frame date parsing."""
+        frames = self._frames[i]
+        nframes = []
+        for h, slot in zip(*divmod(frames, 6)):
+            pslot = _map_pool(self._pool_file(self._store.hours[h]))[:, slot]
+            M = pslot.shape[0]
+            idx = np.random.choice(M, size=self.k, replace=(M < self.k))
+            sel = pslot[idx].astype(np.float32)
+            sel[~np.isfinite(sel)] = 0.0
+            nframes.append(sel)
+        return (torch.from_numpy(self._store.sequence(frames)),
+                torch.from_numpy(np.stack(nframes, axis=0)),
+                torch.tensor(self._y[i], dtype=torch.float32))
+
+    def _pool_file(self, hour: str) -> str:
+        return f"{self.pool_root}/{hour[:4]}/{hour[4:6]}/{hour}_neighpool.npy"
+
     def __getitem__(self, i: int):
+        if self._store is not None:
+            return self._packed_item(i)
         row = self.man.iloc[i]
         y = self.normalizer.normalize(float(row["y"]))
         history_ts = _parse_history_ts(row["history_ts"])

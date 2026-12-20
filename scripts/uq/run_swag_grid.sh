@@ -12,12 +12,13 @@
 #   3) MultiSWAG (swag.py --multi): as soon as the three seeds of a cell are done here, their bands
 #      are mixed into <arch>_swag/multi_<site>_h<h>_M3_lr<step>. A cell whose seeds ran on two machines
 #      is mixed after copying the missing runs' val/test predictions and summary (no .pt) and rerunning.
-# Workers share jobs through atomic mkdir locks.
+# Workers share jobs through locks (queue_lib.sh). A job that fails is tried again, up to 3 times per worker.
 #   bash scripts/uq/run_swag_grid.sh <worker_id> "<arch> <arch> ..." [python]
 cd "$(dirname "$0")/../.." || exit 1
-source scripts/uq/ram_guard.sh
+source scripts/uq/queue_lib.sh
 W=$1; ARCHS=$2; PY=${3:-.venv/bin/python}
 LOCKS=logs/_swag_grid_locks; mkdir -p $LOCKS
+declare -A FAILS
 LRS="1e-4 3e-4 1e-3 3e-3 1e-2 3e-2"
 PROTO="--swa_epochs 20 --rank 20 --n_samples 30 --scale 0.5 --require_ckpt"
 
@@ -83,19 +84,25 @@ run_job() {   # family arch site h seed lr ; returns 0 if it ran something
   local job=${fam}_${site}_h${h}_s${seed}_lr${lr}
   is_done $fam $site $H $seed $lr && return 1
   [ -e $LOCKS/$job/SIN_CKPT ] && return 1
-  mkdir $LOCKS/$job 2>/dev/null || return 1
-  ram_wait 8000 200 86400 || { rmdir $LOCKS/$job; return 1; }
-  gpu_wait 3000 604800 || { rmdir $LOCKS/$job; return 1; }
+  [ "${FAILS[$job]:-0}" -ge 3 ] && return 1
+  stop_asked && { echo "=== $(date "+%F %T") w$W se detiene (logs/STOP_QUEUES)"; exit 0; }
+  waiting=1
+  local args="--arch $arch --site $site --hours_ahead $h --seed $seed --swa_lr $lr --family $fam"
+  job_lock $LOCKS/$job "swag.py $args " || return 1
+  ram_wait 8000 200 86400 || { job_unlock $LOCKS/$job; return 1; }
+  gpu_reserve swag $arch $site $h $seed
+  if is_done $fam $site $H $seed $lr; then gpu_release; job_unlock $LOCKS/$job; return 1; fi
   echo "=== $(date "+%F %T") w$W start $job"
-  nice -n 5 $PY -u scripts/uq/swag.py --arch $arch --site $site --hours_ahead $h --seed $seed \
-    --swa_lr $lr --family $fam $PROTO > logs/swag_${job}.log 2>&1
+  nice -n 5 $PY -u scripts/uq/swag.py $args $PROTO > logs/swag_${job}.log 2>&1
   local rc=$?
+  gpu_release
   if grep -q SIN_CKPT logs/swag_${job}.log; then
     touch $LOCKS/$job/SIN_CKPT; echo "=== $(date "+%F %T") w$W $job sin checkpoint aqui"
   elif is_done $fam $site $H $seed $lr; then
-    rmdir $LOCKS/$job; echo "=== $(date "+%F %T") w$W end $job ok"
+    job_unlock $LOCKS/$job; echo "=== $(date "+%F %T") w$W end $job ok"
   else
-    rmdir $LOCKS/$job; echo "=== $(date "+%F %T") w$W end $job FALLO rc=$rc (se reintenta)"
+    FAILS[$job]=$(( ${FAILS[$job]:-0} + 1 ))
+    job_unlock $LOCKS/$job; echo "!!! $(date "+%F %T") w$W end $job FALLO rc=$rc, intento ${FAILS[$job]} de 3"
   fi
   return 0
 }
@@ -108,7 +115,7 @@ while true; do
         run_job ${arch}_swag $arch $site $h 42 $lr && did=1
       done; done
       lr=$(selected_lr $arch $h)
-      if [ -z "$lr" ]; then waiting=1; continue; fi
+      [ -z "$lr" ] && continue            # search unfinished: another worker has it, or it failed
       for site in elpaso uniandes; do
         for seed in 1 7; do run_job ${arch}_swag $arch $site $h $seed $lr && did=1; done
         run_multi $arch $site $h $lr
@@ -116,8 +123,8 @@ while true; do
     done
   done
   if [ $did = 0 ]; then
-    [ $waiting = 1 ] || ls -d $LOCKS/*/ 2>/dev/null | while read d; do [ -e $d/SIN_CKPT ] || echo x; done | grep -q x || break
-    sleep 1800
+    [ $waiting = 1 ] || break
+    sleep 600            # what is left belongs to another worker
   fi
 done
-echo "=== $(date "+%F %T") w$W swag grid done ($ARCHS)"
+echo "=== $(date "+%F %T") w$W swag grid done ($ARCHS)${FAILS[*]:+ | con fallos: ${!FAILS[*]}}"
