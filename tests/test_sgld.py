@@ -166,6 +166,33 @@ def test_the_check_catches_a_mean_reduced_likelihood(tmp_path, monkeypatch):
         _assert_posterior(res["mon_preds"][200:], mean, cov)
 
 
+def test_multichain_saves_the_predictive_draws(tmp_path, monkeypatch):
+    import sys
+    from torch.utils.data import DataLoader, TensorDataset
+    mc = _load_multichain()
+    train, val, norm, _, _ = _regression()
+    monkeypatch.setattr(mc.zoo, "build_model", lambda *a, **k: _Linear())
+    ckpt = tmp_path / "start.pt"
+    torch.save(_Linear().state_dict(), ckpt)
+    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--epochs", "60", "--burn_in", "10",
+                                      "--ckpt_every", "20", "--val_every", "60", "--sgld_lr", "2e-4",
+                                      "--save_predictions", "10"])
+    args = mc.parse_args()
+    eye = DataLoader(TensorDataset(torch.eye(2), torch.zeros(2)), batch_size=1)
+    res = mc.run_chain(0, args, {}, ckpt, 1, "cpu", train, val, torch.eye(2), norm, N,
+                       run_dir=tmp_path, pred_loaders={"val": eye, "test": eye})
+    assert res["draws"]["eps"] == [19, 29, 39, 49, 59]
+    for ep, v, t in zip(res["draws"]["eps"], res["draws"]["val"], res["draws"]["test"]):
+        np.testing.assert_allclose(v, res["mon_preds"][ep], rtol=1e-6)    # identity inputs: predictions = weights
+        np.testing.assert_array_equal(v, t)
+    mc._save_chain_npz(tmp_path, 0, res)
+    d = np.load(tmp_path / "chain_0.npz")
+    assert d["val_draws"].shape == (5, 2) and d["draw_eps"].tolist() == [19, 29, 39, 49, 59]
+    st = torch.load(tmp_path / "chain_0_state.pt", weights_only=True)    # last written at epoch 60
+    assert st["draw_eps"].tolist() == [19, 29, 39, 49, 59]
+    np.testing.assert_array_equal(st["test_draws"].numpy(), d["test_draws"])
+
+
 def test_single_chain_loop_samples_the_posterior(tmp_path):
     from solar_uq.train_sgld import train_sgld
     train, val, norm, mean, cov = _regression()

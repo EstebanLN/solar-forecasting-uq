@@ -137,6 +137,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--resume", action="store_true",
                    help="continue each chain from <run_dir>/chain_<i>_state.pt (parameters, sampler "
                         "state, step counter and trace, written every --ckpt_every epochs) when it exists")
+    p.add_argument("--save_predictions", type=int, default=0,
+                   help=">0 = every N epochs after the burn-in, predict the whole validation and test sets "
+                        "and keep the draws (W/m^2) in chain_<i>.npz, with the targets in targets.npz, so the "
+                        "predictive band can be scored. 0 = only the monitored points")
     p.add_argument("--num_workers", type=int, default=0)
     p.add_argument("--day_threshold", type=float, default=20.0)
     p.add_argument("--runs_root", default=None)
@@ -152,6 +156,14 @@ def _predict_subset(model, x_mon, normalizer, device):
     else:
         yhat = model(x_mon.to(device, non_blocking=True))
     return normalizer.denormalize(yhat.detach().cpu().numpy())
+
+
+@torch.no_grad()
+def _predict_loader(model, loader, normalizer, device):
+    model.eval()
+    out = [model(*[x.to(device, non_blocking=True) for x in xs]).detach().cpu().numpy().reshape(-1)
+           for *xs, _ in loader]
+    return normalizer.denormalize(np.concatenate(out)).astype(np.float32)
 
 
 def _map_start(model, sampled, masks, lora_info, train_loader, val_loader, normalizer, DEVICE, two,
@@ -197,7 +209,7 @@ def _map_start(model, sampled, masks, lora_info, train_loader, val_loader, norma
 
 
 def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
-              train_loader, val_loader, x_mon, normalizer, n_train, run_dir=None):
+              train_loader, val_loader, x_mon, normalizer, n_train, run_dir=None, pred_loaders=None):
     """Run one SGLD chain; return per-epoch monitored preds + scalar traces."""
     seed_everything(args.seed * 1000 + 17 * (chain_idx + 1))   # chain-specific RNG
     if args.chain_data_order:
@@ -261,6 +273,7 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
     n_mon_ = (x_mon[0] if isinstance(x_mon, (tuple, list)) else x_mon).shape[0]
     mon_preds = np.empty((args.epochs, n_mon_), dtype=np.float64)
     val_rmse_day = []   # (epoch_recorded, value)
+    draws = {"eps": [], "val": [], "test": []} if pred_loaders else None
     start_ep, t_prev = 0, 0.0
     if resume:
         st = torch.load(state_path, map_location=DEVICE, weights_only=True)
@@ -270,6 +283,9 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
         start_ep, t_prev = int(st["epoch"]), float(st["seconds"])
         mon_preds[:start_ep] = st["mon_preds"].numpy()
         val_rmse_day = list(zip(st["val_eps"].tolist(), st["val_vals"].tolist()))
+        if draws is not None and "draw_eps" in st:
+            draws = {"eps": st["draw_eps"].tolist(), "val": list(st["val_draws"].numpy()),
+                     "test": list(st["test_draws"].numpy())}
         # A fresh noise stream and minibatch order for the continuation: reusing the chain's
         # initial seed would replay the noise of its first epochs.
         seed_everything(args.seed * 1000 + 17 * (chain_idx + 1) + 7919 * start_ep)
@@ -301,6 +317,10 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
                         p_.mul_(m_.to(p_.dtype))
             tl.append(mse.item())                         # log the raw MSE, comparable across runs
         mon_preds[ep] = _predict_subset(model, x_mon, normalizer, DEVICE)
+        if draws is not None and ep >= args.burn_in and (ep + 1 - args.burn_in) % args.save_predictions == 0:
+            draws["eps"].append(ep)
+            for k in ("val", "test"):
+                draws[k].append(_predict_loader(model, pred_loaders[k], normalizer, DEVICE))
         if ep % args.val_every == 0 or ep == args.epochs - 1:
             vm = eval_model(model, val_loader, normalizer, args.day_threshold, DEVICE, fusion=two)
             val_rmse_day.append((ep, float(vm["rmse_day"])))
@@ -313,21 +333,32 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
         if run_dir is not None and args.ckpt_every > 0 and (ep + 1) % args.ckpt_every == 0:
             _save_chain_npz(run_dir, chain_idx,
                             {"mon_preds": mon_preds[:ep + 1], "val_rmse_day": val_rmse_day,
-                             "seconds": time.time() - t0, "target": target}, done=False)
-            _save_chain_state(state_path, ep + 1, model, opt, mon_preds, val_rmse_day, time.time() - t0)
+                             "seconds": time.time() - t0, "target": target, "draws": draws}, done=False)
+            _save_chain_state(state_path, ep + 1, model, opt, mon_preds, val_rmse_day, time.time() - t0,
+                              draws)
     return {"mon_preds": mon_preds, "val_rmse_day": val_rmse_day,
-            "seconds": time.time() - t0, "target": target}
+            "seconds": time.time() - t0, "target": target, "draws": draws}
 
 
-def _save_chain_state(path: Path, epoch: int, model, opt, mon_preds, val_rmse_day, seconds) -> None:
+def _draw_arrays(draws) -> dict:
+    """Predictive draws as arrays: (n_draws,) epochs and (n_draws, n) predictions per split."""
+    return {"draw_eps": np.asarray(draws["eps"], dtype=np.int64),
+            "val_draws": np.asarray(draws["val"], dtype=np.float32),
+            "test_draws": np.asarray(draws["test"], dtype=np.float32)}
+
+
+def _save_chain_state(path: Path, epoch: int, model, opt, mon_preds, val_rmse_day, seconds,
+                      draws=None) -> None:
     """Everything needed to continue a chain after a crash, written atomically."""
     eps = [e for e, _ in val_rmse_day]
     vals = [v for _, v in val_rmse_day]
     tmp = path.with_suffix(".tmp")
+    extra = ({k: torch.from_numpy(v) for k, v in _draw_arrays(draws).items()}
+             if draws is not None and draws["eps"] else {})
     torch.save({"epoch": epoch, "model": model.state_dict(), "opt": opt.state_dict(), "t": opt._t,
                 "mon_preds": torch.from_numpy(mon_preds[:epoch].copy()),
                 "val_eps": torch.tensor(eps, dtype=torch.int64),
-                "val_vals": torch.tensor(vals, dtype=torch.float64), "seconds": seconds}, tmp)
+                "val_vals": torch.tensor(vals, dtype=torch.float64), "seconds": seconds, **extra}, tmp)
     os.replace(tmp, path)
 
 
@@ -336,8 +367,10 @@ def _save_chain_npz(run_dir: Path, idx: int, res: dict, done: bool = True) -> No
     eps = np.array([e for e, _ in res["val_rmse_day"]], dtype=np.int64)
     vals = np.array([v for _, v in res["val_rmse_day"]], dtype=np.float64)
     mon = np.asarray(res["mon_preds"])
+    draws = res.get("draws")
+    extra = _draw_arrays(draws) if draws is not None and draws["eps"] else {}
     tmp = run_dir / f"chain_{idx}.tmp.npz"   # must end in .npz: savez appends it otherwise
-    np.savez_compressed(tmp, mon_preds=mon, val_eps=eps, val_vals=vals,
+    np.savez_compressed(tmp, mon_preds=mon, val_eps=eps, val_vals=vals, **extra,
                         seconds=np.array([res["seconds"]]),
                         epochs_done=np.array([mon.shape[0]]),
                         complete=np.array([bool(done)]),
@@ -450,6 +483,7 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
                      "sgld_lr": args.sgld_lr, "sgld_lr_final": args.sgld_lr_final,
                      "sgld_schedule": args.sgld_schedule, "sgld_gamma": args.sgld_gamma,
                      "hold_lr_after_burn_in": bool(args.hold_lr_after_burn_in),
+                     "save_predictions": args.save_predictions,
                      "warm_start_ckpt": paths.rel(mean_ckpt_path), "parallel": True,
                      "chain_data_order": bool(args.chain_data_order),
                      "map_start": ({"epochs": args.map_start_epochs, "lr": args.map_lr}
@@ -533,11 +567,13 @@ def main():
     H = int(meta["horizon_steps"])
     train_man = pd.read_parquet(SITE_DIR / "manifest_train.parquet")
     val_man = pd.read_parquet(SITE_DIR / "manifest_val.parquet")
+    test_man = pd.read_parquet(SITE_DIR / "manifest_test.parquet")
     L = read_history_steps_from_manifest(train_man)
 
     if args.debug:
         train_man = train_man.sample(n=400, random_state=args.seed).reset_index(drop=True)
         val_man = val_man.sample(n=160, random_state=args.seed).reset_index(drop=True)
+        test_man = test_man.sample(n=160, random_state=args.seed).reset_index(drop=True)
         args.epochs, args.burn_in, args.val_every = 12, 4, 2
         args.n_monitor = 32
 
@@ -552,21 +588,28 @@ def main():
             raise SystemExit("--debug is not supported for zoo architectures")
         D = zoo.build_data(args.arch, args.site, args.hours_ahead, args.seed, args.patch,
                            args.k_neighbors, args.day_threshold)
-        train_ds, val_ds, normalizer, args._d_tab = D["train"], D["val"], D["normalizer"], D["d_tab"]
+        train_ds, val_ds, test_ds = D["train"], D["val"], D["test"]
+        normalizer, args._d_tab = D["normalizer"], D["d_tab"]
         baseline_val = D["baseline_val"]
     else:
         DS = GraphSeqDataset if cfg["dataset"] == "graph" else PatchSeqDataset
         train_ds = DS(train_man, PATCHES_ROOT, normalizer)
         val_ds = DS(val_man, PATCHES_ROOT, normalizer)
-    if args.arch == "mlp":
-        # FlatMLP only consumes the spatial mean of each patch; cache it once
-        # so an epoch is seconds instead of ~500 s (see MeanPatchCache).
-        from solar_uq.data import MeanPatchCache
-        print("  [mlp] cacheando medias espaciales de los parches ...")
-        train_ds, val_ds = MeanPatchCache(train_ds), MeanPatchCache(val_ds)
+        test_ds = DS(test_man, PATCHES_ROOT, normalizer) if args.save_predictions > 0 else None
+        if args.arch == "mlp":
+            # FlatMLP only consumes the spatial mean of each patch; cache it once
+            # so an epoch is seconds instead of ~500 s (see MeanPatchCache).
+            from solar_uq.data import MeanPatchCache
+            print("  [mlp] cacheando medias espaciales de los parches ...")
+            train_ds, val_ds = MeanPatchCache(train_ds), MeanPatchCache(val_ds)
+            test_ds = MeanPatchCache(test_ds) if test_ds is not None else None
     batch_size = int(best_params.get("batch_size", 32))
     train_loader = make_loader(train_ds, batch_size, shuffle=True, num_workers=args.num_workers, seed=args.seed, device=DEVICE)
     val_loader = make_loader(val_ds, batch_size, shuffle=False, num_workers=0, seed=args.seed, device=DEVICE)
+    pred_loaders = None
+    if args.save_predictions > 0:
+        pred_loaders = {k: make_loader(ds, 256, shuffle=False, num_workers=0, seed=args.seed, device=DEVICE)
+                        for k, ds in (("val", val_ds), ("test", test_ds))}
 
     n_mon = min(args.n_monitor, len(val_ds))
     if args._two_input:
@@ -587,12 +630,16 @@ def main():
     (run_dir / "meta.json").write_text(json.dumps({
         "persistence_val_rmse_day": baseline_val["rmse_day"], "n_monitor": n_mon,
         "L": L, "H": H, "horizon_hours": horizon_hours, "warm_start_ckpt": paths.rel(mean_ckpt_path)}))
+    if pred_loaders is not None:
+        y = {f"y_{k}": normalizer.denormalize(np.concatenate([b[-1].numpy().reshape(-1) for b in ld]))
+             .astype(np.float32) for k, ld in pred_loaders.items()}
+        np.savez_compressed(run_dir / "targets.npz", **y, day_threshold=np.array([args.day_threshold]))
 
     # ---- parallel: run ONLY one chain, save its npz, exit ----
     if args.chain_only >= 0:
         res = run_chain(args.chain_only, args, best_params, mean_ckpt_path, L, DEVICE,
                         train_loader, val_loader, x_mon, normalizer, len(train_ds),
-                        run_dir=run_dir)
+                        run_dir=run_dir, pred_loaders=pred_loaders)
         _save_chain_npz(run_dir, args.chain_only, res)
         (run_dir / f"chain_{args.chain_only}_state.pt").unlink(missing_ok=True)   # the npz is final
         print(f"[chain {args.chain_only}] done in {res['seconds']:.0f}s → {run_dir}/chain_{args.chain_only}.npz",
@@ -605,7 +652,7 @@ def main():
         print(f"\n  === chain {c+1}/{args.n_chains} ===", flush=True)
         res = run_chain(c, args, best_params, mean_ckpt_path, L, DEVICE,
                         train_loader, val_loader, x_mon, normalizer, len(train_ds),
-                        run_dir=run_dir)
+                        run_dir=run_dir, pred_loaders=pred_loaders)
         _save_chain_npz(run_dir, c, res)      # on disk before the next chain starts
         chains.append(res)
     diagnose(args, chains, baseline_val["rmse_day"], run_dir, n_mon, L, H, horizon_hours, mean_ckpt_path)

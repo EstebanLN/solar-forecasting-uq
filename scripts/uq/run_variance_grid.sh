@@ -73,7 +73,7 @@ while true; do
       A="--arch $arch --site $site --hours_ahead $h --seed $seed"
       job_lock $LOCKS/$job "variance_net.py $A" || continue
       ram_wait 8000 200 86400 || { job_unlock $LOCKS/$job; continue; }
-      gpu_reserve ticket $arch $site $h $seed          # same footprint as training the model
+      gpu_reserve vnet $arch $site $h $seed
       case "$(status $arch $site $h)" in *"$seed:ok"*) ;; *)
         did=1; echo "=== $(date "+%F %T") w$W start vnet $job"
         nice -n 5 $PY -u scripts/uq/variance_net.py $A >> logs/variance_${job}.log 2>&1; rc=$?

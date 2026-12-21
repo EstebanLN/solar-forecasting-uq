@@ -45,17 +45,24 @@
 # it at SGLD_LR_FINAL (sgld_multichain.py --hold_lr_after_burn_in; tag _hold<SGLD_LR_FINAL>).
 # EPOCHS=N lengthens the chains beyond the protocol's 2500 (tag _ep<N>); the burn-in stays 500.
 #
+# SAVE_PREDS=N also predicts the whole validation and test sets every N epochs after the burn-in
+# (sgld_multichain.py --save_predictions; tag _preds), so the predictive band can be scored.
+#
+# CPU=1 runs every process on the CPU with THREADS threads (default 1) and reserves no VRAM. For the
+# MLP on cached patch means an epoch takes about as long as on a shared GPU (2026-12-20: 1.3 s, 1.1 GB).
+#
 # Every chain writes its full state (parameters, sampler, step counter, trace) every 25 epochs.
 # RESUME_RUN_DIR=<run dir> continues an interrupted run with the same settings: chains whose npz is
 # complete are kept, the others continue from their last state (sgld_multichain.py --resume).
 #
-# Safety: waits for free VRAM, then runs a short smoke test (2 chains, 8
-# epochs) and launches the real run only if the smoke test wrote its
-# diagnostics. Both go to separate output roots.
+# Safety: every process reserves its VRAM in the ledger the grid runners share (queue_lib.sh;
+# VRAM_DEFAULT sets the reservation when logs/_vram_need.tsv has no sgld row for the cell), then a
+# short smoke test (2 chains, 8 epochs) runs, and the real run starts only if the smoke test wrote
+# its diagnostics. Both go to separate output roots.
 set -u
 ARCH=$1; SITE=$2; H=$3; SEED=$4; ROUND=${5:-}
 cd "$(dirname "$0")/../.." || exit 1
-source scripts/uq/ram_guard.sh
+source scripts/uq/queue_lib.sh
 
 N_CHAINS=4; EPOCHS=${EPOCHS:-2500}; BURN_IN=500
 if [ "${PRECOND:-0}" = 1 ]; then
@@ -87,15 +94,20 @@ if [ "${PRECOND:-0}" = 1 ]; then SGLD="$SGLD --precond"; TAG="${TAG}_psgld_lr${S
 if [ "${MAP_EPOCHS:-0}" != 0 ]; then SGLD="$SGLD --map_start_epochs $MAP_EPOCHS"; TAG="${TAG}_map${MAP_EPOCHS}"; fi
 if [ "${HOLD_LR:-0}" = 1 ]; then SGLD="$SGLD --hold_lr_after_burn_in"; TAG="${TAG}_hold${SGLD_LR_FINAL}"; fi
 [ "$EPOCHS" != 2500 ] && TAG="${TAG}_ep${EPOCHS}"
+if [ "${SAVE_PREDS:-0}" != 0 ]; then SGLD="$SGLD --save_predictions $SAVE_PREDS"; TAG="${TAG}_preds"; fi
+if [ "${CPU:-0}" = 1 ]; then
+  export CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=${THREADS:-1} MKL_NUM_THREADS=${THREADS:-1}
+fi
+reserve() { [ "${CPU:-0}" = 1 ] || gpu_reserve sgld $ARCH $SITE $H $SEED; }
 SMOKE_MAP=""; [ "${MAP_EPOCHS:-0}" != 0 ] && SMOKE_MAP="--map_start_epochs 2"   # the smoke test only checks the path
 ROOT=runs/sgld_protocol/${ARCH}_${TAG}
 LOG=logs/sgld_protocol_${ARCH}_${TAG}_${SITE}_h${H}_s${SEED}
 
 ram_wait ${RAM_MIN:-12000} 200 ${RAM_TIMEOUT:-86400} || exit 1
-gpu_wait 4000 604800 || exit 1
 
 [ -n "${RESUME_RUN_DIR:-}" ] && SKIP_SMOKE=1
 if [ "${SKIP_SMOKE:-0}" != 1 ]; then
+  reserve
   echo "=== smoke $ARCH $TAG $SITE h$H s$SEED $(date +%F_%T) ==="
   .venv/bin/python -u scripts/uq/sgld_multichain.py --arch $ARCH --site $SITE --hours_ahead $H --seed $SEED \
     --n_chains 2 --epochs 8 --burn_in 2 --val_every 1 --n_monitor 16 $SGLD $SMOKE_MAP $TICKET_ARG $LORA_ARG $ORDER_ARG \
@@ -104,6 +116,7 @@ if [ "${SKIP_SMOKE:-0}" != 1 ]; then
     echo "!!! la prueba corta fallo, no lanzo la corrida real: ver ${LOG}_smoke.log"; exit 1
   fi
   rm -rf /tmp/sgld_smoke_${ARCH}_${TAG}_$$
+  gpu_release
   echo "=== prueba OK $(date +%F_%T) ==="
 fi
 
@@ -116,11 +129,14 @@ for c in $(seq 0 $((N_CHAINS-1))); do
        "$RUN_DIR/chain_$c.npz" 2>/dev/null; then
     echo "--> cadena $c ya completa"; continue
   fi
-  gpu_wait 4000 604800 || exit 1
   ram_wait ${RAM_MIN:-12000} 200 ${RAM_TIMEOUT:-86400} || exit 1
+  reserve
   echo "--> cadena $c $(date +%F_%T)"
   .venv/bin/python -u scripts/uq/sgld_multichain.py $COMMON --resume --chain_only $c >> ${LOG}_chain$c.log 2>&1 &
-  sleep 1200          # deja que la cadena construya datos y reserve VRAM antes de medir la siguiente
+  if [ -f $LEDGER/$$ ]; then   # the chain holds the reservation
+    read -r _ mb < $LEDGER/$$; echo "$! $mb" > $LEDGER/sgld_$!; gpu_release
+  fi
+  [ "${CPU:-0}" = 1 ] || sleep 1200   # deja que la cadena construya datos y reserve VRAM antes de medir la siguiente
 done
 wait
 n=$(ls $RUN_DIR/chain_*.npz 2>/dev/null | wc -l)
