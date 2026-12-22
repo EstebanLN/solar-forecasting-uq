@@ -1,0 +1,43 @@
+{
+  "provenance": {
+    "git_commit": "3b011d1f80debd2f93f6e9e7bd2db42a196ed6a9",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/variance_net.py",
+      "--arch",
+      "graphsage",
+      "--site",
+      "elpaso",
+      "--hours_ahead",
+      "6",
+      "--seed",
+      "7"
+    ]
+  },
+  "run_name": "elpaso_H36_L24_P16_seed7_20261222_062434",
+  "method": "variance_net",
+  "arch": "graphsage",
+  "site": "elpaso",
+  "seed": 7,
+  "horizon_hours": 6.0,
+  "source_mean_ckpt": "runs/graphsage_lstm_optuna_v2/elpaso_H36_L24_P16_seed7_20261112_203257/best_model.pt",
+  "day_threshold": 20.0,
+  "protocol": {
+    "epochs": 300,
+    "patience": 40,
+    "lr": 0.001,
+    "weight_decay": 1e-05,
+    "batch_size": 32,
+    "debug": false
+  },
+  "best_epoch": 11,
+  "best_val_gamma_nll": 0.11325667992603915,
+  "train_seconds_total": 16483.682089567184,
+  "test": {
+    "gamma_nll": 0.0671605815988605,
+    "sigma_a_mean": 222.71702575683594,
+    "sigma_a_std": 64.59861755371094,
+    "abs_residual_mean": 199.588134765625,
+    "corr_sigma_a_vs_abs_residual": 0.40513678052391544
+  }
+}

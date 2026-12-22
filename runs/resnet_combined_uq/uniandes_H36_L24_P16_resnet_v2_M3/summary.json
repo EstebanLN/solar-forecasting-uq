@@ -1,8 +1,26 @@
 {
+  "provenance": {
+    "git_commit": "73888f9563ce99f64d6448162b3a8c1fa7083983",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/combined_uq.py",
+      "--arch",
+      "resnet",
+      "--site",
+      "uniandes",
+      "--hours_ahead",
+      "6"
+    ]
+  },
   "method": "combined_uq",
   "arch": "resnet",
   "site": "uniandes",
   "optuna_version": "v2",
+  "member_runs": {
+    "1": "uniandes_H36_L24_P16_seed1_20261113_111628",
+    "7": "uniandes_H36_L24_P16_seed7_20261007_140747",
+    "42": "uniandes_H36_L24_P16_seed42_20261113_185353"
+  },
   "temporal": {
     "horizon_hours": 6.0,
     "history_steps": 24,
@@ -40,7 +58,7 @@
     "skill_day_vs_persistence": 0.4271753396506881,
     "sigma_epi_day_mean": 76.79998779296875,
     "sigma_a_day_mean": 268.4891052246094,
-    "sigma_tot_day_mean": 282.6425476074219,
+    "sigma_tot_day_mean": 282.64251708984375,
     "coverage_day_epistemic": {
       "80": 0.23165599268069534,
       "90": 0.30850869167429096,
@@ -63,11 +81,11 @@
       "interval_score_skill_vs_constant": 0.020457061065981552,
       "constant_width": 415.3111267089844,
       "mean_width": 464.9056701660156,
-      "width_cv": 0.13122989237308502,
-      "corr_sigma_vs_abs_error": 0.33035110562995346,
-      "r2_sigma_vs_abs_error": 0.10913185299093267,
-      "corr_ceiling_if_perfectly_specified": 0.16972081866897615,
-      "corr_fraction_of_ceiling": 1.9464383227744793
+      "width_cv": 0.13122990727424622,
+      "corr_sigma_vs_abs_error": 0.3303511041227229,
+      "r2_sigma_vs_abs_error": 0.1091318519951021,
+      "corr_ceiling_if_perfectly_specified": 0.16972185212528354,
+      "corr_fraction_of_ceiling": 1.9464264618021474
     }
   }
 }

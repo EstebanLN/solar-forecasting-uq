@@ -1,8 +1,26 @@
 {
+  "provenance": {
+    "git_commit": "73888f9563ce99f64d6448162b3a8c1fa7083983",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/combined_uq.py",
+      "--arch",
+      "resnet",
+      "--site",
+      "uniandes",
+      "--hours_ahead",
+      "3"
+    ]
+  },
   "method": "combined_uq",
   "arch": "resnet",
   "site": "uniandes",
   "optuna_version": "v2",
+  "member_runs": {
+    "1": "uniandes_H18_L24_P16_seed1_20261113_012114",
+    "7": "uniandes_H18_L24_P16_seed7_20260629_011113",
+    "42": "uniandes_H18_L24_P16_seed42_20261113_081546"
+  },
   "temporal": {
     "horizon_hours": 3.0,
     "history_steps": 24,
@@ -62,12 +80,12 @@
       "interval_score_constant_width": 1068.1751708984375,
       "interval_score_skill_vs_constant": 0.07454421700450864,
       "constant_width": 415.7832946777344,
-      "mean_width": 445.29705810546875,
-      "width_cv": 0.27479103207588196,
-      "corr_sigma_vs_abs_error": 0.4266716213380947,
-      "r2_sigma_vs_abs_error": 0.18204867245527848,
+      "mean_width": 445.297119140625,
+      "width_cv": 0.27479100227355957,
+      "corr_sigma_vs_abs_error": 0.42667162561010596,
+      "r2_sigma_vs_abs_error": 0.18204867610077044,
       "corr_ceiling_if_perfectly_specified": 0.33095154513963615,
-      "corr_fraction_of_ceiling": 1.2892268599564085
+      "corr_fraction_of_ceiling": 1.2892268728646765
     }
   }
 }

@@ -1,0 +1,95 @@
+{
+  "provenance": {
+    "git_commit": "73888f9563ce99f64d6448162b3a8c1fa7083983",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/deep_ensemble.py",
+      "--arch",
+      "resnet",
+      "--site",
+      "uniandes",
+      "--hours_ahead",
+      "1"
+    ]
+  },
+  "run_name": "uniandes_H6_L24_P16_resnet_v2_M3",
+  "method": "deep_ensemble",
+  "arch": "resnet",
+  "site": "uniandes",
+  "optuna_version": "v2",
+  "day_threshold": 20.0,
+  "temporal": {
+    "history_steps_L": 24,
+    "horizon_steps_H": 6,
+    "horizon_hours": 1.0
+  },
+  "ensemble": {
+    "n_members": 3,
+    "seeds": [
+      1,
+      7,
+      42
+    ],
+    "member_ckpts": [
+      "runs/resnet_lstm_optuna_v2/uniandes_H6_L24_P16_seed1_20260610_191340/best_model.pt",
+      "runs/resnet_lstm_optuna_v2/uniandes_H6_L24_P16_seed7_20261107_141555/best_model.pt",
+      "runs/resnet_lstm_optuna_v2/uniandes_H6_L24_P16_seed42_20261105_050004/best_model.pt"
+    ]
+  },
+  "baselines": {
+    "persistence_test": {
+      "n": 12105,
+      "rmse": 198.87371393559732,
+      "mae": 98.8389893432466,
+      "n_day": 5385,
+      "rmse_day": 293.87888224007196,
+      "mae_day": 210.81610547818016,
+      "day_threshold": 20.0
+    }
+  },
+  "best_model": {
+    "inference_method": "deep_ensemble_mean",
+    "final_test": {
+      "n": 12075,
+      "rmse": 164.657997479141,
+      "mae": 90.64113201651584,
+      "n_day": 5363,
+      "rmse_day": 243.6917155701022,
+      "mae_day": 193.2780966233742,
+      "day_threshold": 20.0,
+      "ensemble_std_mean": 17.288484573364258,
+      "ensemble_std_day_mean": 32.855224609375,
+      "n_checkpoints": 3,
+      "coverage_80": 0.4501863354037267,
+      "coverage_day_80": 0.11747156442289763,
+      "coverage_90": 0.516687370600414,
+      "coverage_day_90": 0.15159425694573933,
+      "coverage_95": 0.557184265010352,
+      "coverage_day_95": 0.18776804027596494,
+      "ensemble_median_day_mean": 366.287353515625,
+      "coverage_pct_80": 0.33631469979296064,
+      "coverage_day_pct_80": 0.08726459071415253,
+      "coverage_pct_90": 0.37043478260869567,
+      "coverage_day_pct_90": 0.0967741935483871,
+      "coverage_pct_95": 0.38906832298136645,
+      "coverage_day_pct_95": 0.10348685437255267,
+      "band_pct95_width_day_mean": 72.81365203857422,
+      "nll_day": 186.14358520507812,
+      "crps_day": 176.6464640038828,
+      "err_by_sigma_quartile_day": [
+        164.0077667236328,
+        206.85560607910156,
+        189.19094848632812,
+        213.07281494140625
+      ],
+      "sigma_by_quartile_day": [
+        10.034814834594727,
+        23.758283615112305,
+        36.30759048461914,
+        61.34145736694336
+      ],
+      "skill_vs_persistence": 0.17204745554024037,
+      "skill_day_vs_persistence": 0.1707750018899702
+    }
+  }
+}

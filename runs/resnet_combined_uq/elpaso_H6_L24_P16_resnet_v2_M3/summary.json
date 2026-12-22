@@ -1,8 +1,26 @@
 {
+  "provenance": {
+    "git_commit": "73888f9563ce99f64d6448162b3a8c1fa7083983",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/combined_uq.py",
+      "--arch",
+      "resnet",
+      "--site",
+      "elpaso",
+      "--hours_ahead",
+      "1"
+    ]
+  },
   "method": "combined_uq",
   "arch": "resnet",
   "site": "elpaso",
   "optuna_version": "v2",
+  "member_runs": {
+    "1": "elpaso_H6_L24_P16_seed1_20261105_162054",
+    "7": "elpaso_H6_L24_P16_seed7_20261009_225456",
+    "42": "elpaso_H6_L24_P16_seed42_20260719_160043"
+  },
   "temporal": {
     "horizon_hours": 1.0,
     "history_steps": 24,
@@ -64,10 +82,10 @@
       "constant_width": 226.73907470703125,
       "mean_width": 238.55686950683594,
       "width_cv": 0.36194711923599243,
-      "corr_sigma_vs_abs_error": 0.3188614377992979,
-      "r2_sigma_vs_abs_error": 0.10167261651543551,
+      "corr_sigma_vs_abs_error": 0.318861432718665,
+      "r2_sigma_vs_abs_error": 0.10167261327539974,
       "corr_ceiling_if_perfectly_specified": 0.4107261105171849,
-      "corr_fraction_of_ceiling": 0.7763359319858888
+      "corr_fraction_of_ceiling": 0.7763359196160083
     }
   }
 }

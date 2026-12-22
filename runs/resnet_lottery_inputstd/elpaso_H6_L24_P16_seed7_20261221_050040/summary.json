@@ -1,0 +1,246 @@
+{
+  "method": "lottery_ticket",
+  "provenance": {
+    "git_commit": "73888f9563ce99f64d6448162b3a8c1fa7083983",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/lottery_ticket.py",
+      "--arch",
+      "resnet",
+      "--site",
+      "elpaso",
+      "--hours_ahead",
+      "1",
+      "--seed",
+      "7",
+      "--input_std",
+      "--rounds",
+      "10"
+    ]
+  },
+  "arch": "resnet",
+  "site": "elpaso",
+  "hours_ahead": 1,
+  "seed": 7,
+  "source_run": "elpaso_H6_L24_P16_seed7_20261009_225456",
+  "n_params_total": 333793,
+  "n_params_prunable": 331136,
+  "prune_frac": 0.2,
+  "max_attempts": 1,
+  "collapse_loss": 0.95,
+  "resumed_from": null,
+  "resume_round": null,
+  "input_std": true,
+  "persistence_test_rmse_day": 206.0076826828986,
+  "rounds": [
+    {
+      "round": 0,
+      "remaining_frac": 1.0,
+      "remaining_weights": 331136,
+      "best_epoch": 3,
+      "val_rmse_day": 167.75401035086475,
+      "test_rmse_day": 138.66740987884899,
+      "test_skill_day": 0.32688233723644733,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.29051822723514764,
+          "collapsed": false,
+          "val_rmse_day": 167.75401035086475
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "remaining_frac": 0.8000006039814457,
+      "remaining_weights": 264909,
+      "best_epoch": 7,
+      "val_rmse_day": 168.60495272953375,
+      "test_rmse_day": 138.49053966331678,
+      "test_skill_day": 0.3277408984960507,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.2779030636171929,
+          "collapsed": false,
+          "val_rmse_day": 168.60495272953375
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "remaining_frac": 0.6400028991109393,
+      "remaining_weights": 211928,
+      "best_epoch": 10,
+      "val_rmse_day": 166.00070850177505,
+      "test_rmse_day": 140.71432259546708,
+      "test_skill_day": 0.31694623830090984,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.24809101050257035,
+          "collapsed": false,
+          "val_rmse_day": 166.00070850177505
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "remaining_frac": 0.5120041312330885,
+      "remaining_weights": 169543,
+      "best_epoch": 5,
+      "val_rmse_day": 172.43686722871345,
+      "test_rmse_day": 139.90272997768514,
+      "test_skill_day": 0.3208858613635662,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.2680591638424241,
+          "collapsed": false,
+          "val_rmse_day": 172.43686722871345
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "remaining_frac": 0.40960511693080787,
+      "remaining_weights": 135635,
+      "best_epoch": 9,
+      "val_rmse_day": 170.5633506096249,
+      "test_rmse_day": 137.20382739478933,
+      "test_skill_day": 0.3339868416170557,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.2636803986585582,
+          "collapsed": false,
+          "val_rmse_day": 170.5633506096249
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "remaining_frac": 0.3276840935446463,
+      "remaining_weights": 108508,
+      "best_epoch": 11,
+      "val_rmse_day": 165.9424839119783,
+      "test_rmse_day": 140.61828945456213,
+      "test_skill_day": 0.3174124012112163,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.2401594615500065,
+          "collapsed": false,
+          "val_rmse_day": 165.9424839119783
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "remaining_frac": 0.2621490867800541,
+      "remaining_weights": 86807,
+      "best_epoch": 4,
+      "val_rmse_day": 171.1505240585345,
+      "test_rmse_day": 136.96156627463495,
+      "test_skill_day": 0.33516282261446007,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.27870683767898774,
+          "collapsed": false,
+          "val_rmse_day": 171.1505240585345
+        }
+      ]
+    },
+    {
+      "round": 7,
+      "remaining_frac": 0.20972047738693467,
+      "remaining_weights": 69446,
+      "best_epoch": 5,
+      "val_rmse_day": 171.07523044569098,
+      "test_rmse_day": 137.50373406401883,
+      "test_skill_day": 0.33253103829300623,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.2710541467775078,
+          "collapsed": false,
+          "val_rmse_day": 171.07523044569098
+        }
+      ]
+    },
+    {
+      "round": 8,
+      "remaining_frac": 0.16777698589099344,
+      "remaining_weights": 55557,
+      "best_epoch": 2,
+      "val_rmse_day": 171.25894323975356,
+      "test_rmse_day": 148.688817640927,
+      "test_skill_day": 0.2782365409653266,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.2464961890242044,
+          "collapsed": false,
+          "val_rmse_day": 171.25894323975356
+        }
+      ]
+    },
+    {
+      "round": 9,
+      "remaining_frac": 0.13422279667568612,
+      "remaining_weights": 44446,
+      "best_epoch": 5,
+      "val_rmse_day": 173.6641288530046,
+      "test_rmse_day": 143.09259155776502,
+      "test_skill_day": 0.30540167388794703,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.22287417969660264,
+          "collapsed": false,
+          "val_rmse_day": 173.6641288530046
+        }
+      ]
+    },
+    {
+      "round": 10,
+      "remaining_frac": 0.10737884132199459,
+      "remaining_weights": 35557,
+      "best_epoch": 5,
+      "val_rmse_day": 171.4511335535412,
+      "test_rmse_day": 148.11322739999173,
+      "test_skill_day": 0.28103056414659433,
+      "collapsed": false,
+      "attempts": [
+        {
+          "attempt": 0,
+          "data_order_seed": 7,
+          "min_train_mse_norm": 0.20750319848902968,
+          "collapsed": false,
+          "val_rmse_day": 171.4511335535412
+        }
+      ]
+    }
+  ]
+}
