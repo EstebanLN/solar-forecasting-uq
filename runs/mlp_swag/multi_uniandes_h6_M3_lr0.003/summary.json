@@ -1,0 +1,82 @@
+{
+  "method": "multiswag",
+  "provenance": {
+    "git_commit": "3b011d1f80debd2f93f6e9e7bd2db42a196ed6a9",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/swag.py",
+      "--arch",
+      "mlp",
+      "--site",
+      "uniandes",
+      "--hours_ahead",
+      "6",
+      "--multi",
+      "--swa_lr",
+      "0.003",
+      "--family",
+      "mlp_swag"
+    ]
+  },
+  "arch": "mlp",
+  "site": "uniandes",
+  "hours_ahead": 6,
+  "seeds": [
+    1,
+    7,
+    42
+  ],
+  "members": [
+    "uniandes_H36_L24_P16_seed1_20261220_200036",
+    "uniandes_H36_L24_P16_seed7_20261220_200621",
+    "uniandes_H36_L24_P16_seed42_20261217_001021"
+  ],
+  "protocol": {
+    "swa_epochs": 20,
+    "swa_lr": 0.003,
+    "momentum": 0.9,
+    "rank": 20,
+    "n_samples": 30,
+    "scale": 0.5
+  },
+  "final_val": {
+    "n": 12407,
+    "rmse": 233.85021814267327,
+    "mae": 174.74348369908247,
+    "n_day": 5468,
+    "rmse_day": 282.11958972840995,
+    "mae_day": 213.04650132801729,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.3895841063776949,
+    "sigma_day_mean": 77.53010559082031,
+    "corr_sigma_abs_err_day": 0.0694828913200524,
+    "coverage_day": {
+      "80": 0.2896854425749817,
+      "90": 0.37472567666422824,
+      "95": 0.4509875640087784
+    },
+    "crps_day": 178.22440337774603,
+    "sigma_within_day_mean": 37.30543899536133,
+    "sigma_between_day_mean": 66.349365234375
+  },
+  "final_test": {
+    "n": 12075,
+    "rmse": 244.6200961666878,
+    "mae": 187.5041545175485,
+    "n_day": 5465,
+    "rmse_day": 279.04595761941675,
+    "mae_day": 217.84681842444908,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.40745222878950216,
+    "sigma_day_mean": 79.59943389892578,
+    "corr_sigma_abs_err_day": 0.06628181981757483,
+    "coverage_day": {
+      "80": 0.2752058554437328,
+      "90": 0.3617566331198536,
+      "95": 0.43604757548032935
+    },
+    "crps_day": 181.32640697669683,
+    "sigma_within_day_mean": 36.26786804199219,
+    "sigma_between_day_mean": 69.73897552490234
+  }
+}
