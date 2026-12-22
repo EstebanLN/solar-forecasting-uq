@@ -22,13 +22,16 @@ declare -A FAILS
 LRS="1e-4 3e-4 1e-3 3e-3 1e-2 3e-2"
 PROTO="--swa_epochs 20 --rank 20 --n_samples 30 --scale 0.5 --require_ckpt"
 
-is_done() {   # family site H seed lr
+is_done() {   # family site H seed lr [preds] ; with "preds", its val/test predictions must be on this machine too
   $PY - "$@" <<'PY'
-import glob, json, sys
-fam, site, H, seed, lr = sys.argv[1:]
+import glob, json, os, sys
+fam, site, H, seed, lr = sys.argv[1:6]
+preds = len(sys.argv) > 6
 for f in glob.glob(f"runs/{fam}/{site}_H{H}_*_seed{seed}_*/summary.json"):
     s = json.load(open(f))
-    if "final_val" in s and abs(s["protocol"]["swa_lr"] - float(lr)) < 1e-12:
+    d = os.path.dirname(f)
+    if "final_val" in s and abs(s["protocol"]["swa_lr"] - float(lr)) < 1e-12 and (
+            not preds or all(os.path.isfile(os.path.join(d, n)) for n in ("val_pred.npz", "test_pred.npz"))):
         sys.exit(0)
 sys.exit(1)
 PY
@@ -73,7 +76,8 @@ PY
 run_multi() {   # arch site h lr ; mixes once all REPORT_SEEDS are done (CPU only, seconds)
   local arch=$1 site=$2 h=$3 lr=$4 fam=${1}_swag
   multi_done $fam $site $h $lr && return
-  for seed in 42 1 7; do is_done $fam $site $(( h * 6 )) $seed $lr || return; done
+  # summary.json travels with git, the predictions do not: a seed run on the other machine is not mixable here
+  for seed in 42 1 7; do is_done $fam $site $(( h * 6 )) $seed $lr preds || return; done
   echo "=== $(date "+%F %T") w$W multiswag ${fam}_${site}_h${h}_lr${lr}"
   $PY -u scripts/uq/swag.py --arch $arch --site $site --hours_ahead $h --multi \
     --swa_lr $lr --family $fam $PROTO >> logs/swag_multi_${fam}.log 2>&1

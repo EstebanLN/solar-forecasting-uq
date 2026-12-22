@@ -127,8 +127,10 @@ def run_multi(args):
                 or s["seed"] not in REPORT_SEEDS or _protocol_key(s) != want):
             continue
         best[s["seed"]] = d                       # newest run of each seed with this protocol
-    if len(best) < 2:
-        raise SystemExit(f"MultiSWAG necesita >= 2 semillas con SWAG de este protocolo; hay {sorted(best)}")
+    missing = sorted(set(REPORT_SEEDS) - set(best))
+    if missing:   # a mix of fewer members is another estimator, not the reported one
+        raise SystemExit(f"MultiSWAG {args.arch} {args.site} h{args.hours_ahead}: faltan las semillas {missing} con "
+                         "val_pred.npz y test_pred.npz de este protocolo en esta maquina; copiar sus carpetas (sin .pt)")
     members = [d for _, d in sorted(best.items())]
     s0 = json.load(open(members[0] / "summary.json"))
     res = _mix(members, "test", s0["persistence_test_rmse_day"], args.day_threshold)
