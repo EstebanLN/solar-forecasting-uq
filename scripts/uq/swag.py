@@ -63,7 +63,7 @@ def parse_args():
     p.add_argument("--momentum", type=float, default=0.9)
     p.add_argument("--rank", type=int, default=20, help="columns of the low-rank deviation matrix")
     p.add_argument("--n_samples", type=int, default=30)
-    p.add_argument("--scale", type=float, default=0.5, help="covariance scale (paper: 0.5)")
+    p.add_argument("--scale", type=float, default=0.5, help="covariance factor on top of the 1/2 of Maddox et al. Eq. 1 (0.5 = their scale 0.25)")
     p.add_argument("--num_workers", type=int, default=2)
     p.add_argument("--day_threshold", type=float, default=20.0)
     p.add_argument("--multi", action="store_true", help="mix the existing per-seed SWAG runs of the cell")
