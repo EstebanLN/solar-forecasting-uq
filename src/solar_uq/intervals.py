@@ -1,0 +1,88 @@
+"""Scores of a Gaussian predictive band N(mu, sigma^2), in W/m^2: coverage, sharpness and CRPS."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+Z = {"80": 1.281552, "90": 1.644854, "95": 1.959964}
+
+
+def coverage(y, mu, sigma, day_mask):
+    cov = {}
+    for lvl, z in Z.items():
+        inside = (y >= mu - z * sigma) & (y <= mu + z * sigma)
+        cov[lvl] = float(inside[day_mask].mean()) if day_mask.any() else float("nan")
+    return cov
+
+
+def sharpness(y, mu, sigma, day_mask, level="90"):
+    """Does a band of varying width beat a flat one at the same coverage?
+
+    Coverage alone cannot answer that. A constant width set to the right quantile
+    of the global error covers its nominal share exactly and is still useless for
+    telling an easy hour from a hard one, so a calibrated band is not yet an
+    informative one. The comparison here is the interval (Winkler) score at one
+    level, which charges for width and for every miss:
+
+        IS = 2*z*sigma + (2/alpha) * distance outside the interval
+
+    against the same score for the single best constant width, chosen as the
+    empirical quantile of |y - mu| that attains the nominal level. A positive
+    skill means sigma(x) earns its place; around zero means the model is only
+    reproducing the average error.
+    """
+    z = Z[level]
+    alpha = 1.0 - int(level) / 100.0
+    y, mu, sigma = y[day_mask], mu[day_mask], sigma[day_mask]
+    if y.size == 0:
+        return {}
+
+    def iscore(w):
+        lo, hi = mu - w, mu + w
+        pen = np.where(y < lo, lo - y, 0.0) + np.where(y > hi, y - hi, 0.0)
+        return float(np.mean(2.0 * w + (2.0 / alpha) * pen))
+
+    abs_err = np.abs(y - mu)
+    w_const = float(np.quantile(abs_err, int(level) / 100.0))
+    # corr(sigma, |error|) has a ceiling well below 1 even for a perfectly
+    # specified model, because |error| is a noisy draw around sigma, so the
+    # observed value must be read against what is achievable and not against 1.
+    # Closed form, for y|x ~ N(mu, sigma(x)) and |e| = sigma*|z| with z ~ N(0,1):
+    #   Cov(sigma, sigma|z|) = E|z| * Var(sigma)
+    #   Var(sigma|z|)        = E[sigma^2] - (2/pi) * E[sigma]^2
+    #   ceiling              = E|z| * Var(sigma) / (sd(sigma) * sqrt(Var(sigma|z|)))
+    # with E|z| = sqrt(2/pi). Derived rather than simulated: an earlier version
+    # drew the errors with a fixed seed, which can correlate with a sigma that
+    # happens to come from the same stream and inflates the ceiling.
+    e_abs_z = np.sqrt(2.0 / np.pi)
+    m1, m2 = float(np.mean(sigma)), float(np.mean(sigma ** 2))
+    var_sigma = m2 - m1 ** 2
+    var_prod = m2 - (2.0 / np.pi) * m1 ** 2
+    corr_ceiling = (float(e_abs_z * var_sigma / (np.sqrt(var_sigma) * np.sqrt(var_prod)))
+                    if var_sigma > 0 and var_prod > 0 else float("nan"))
+    is_model, is_const = iscore(z * sigma), iscore(np.full_like(y, w_const))
+    width = z * sigma
+    corr = float(np.corrcoef(sigma, abs_err)[0, 1]) if sigma.std() > 0 else float("nan")
+    return {
+        "level": level,
+        "interval_score_model": is_model,
+        "interval_score_constant_width": is_const,
+        "interval_score_skill_vs_constant": float(1.0 - is_model / is_const) if is_const else float("nan"),
+        "constant_width": w_const,
+        "mean_width": float(width.mean()),
+        "width_cv": float(width.std() / width.mean()) if width.mean() else float("nan"),
+        "corr_sigma_vs_abs_error": corr,
+        "r2_sigma_vs_abs_error": corr ** 2 if corr == corr else float("nan"),
+        "corr_ceiling_if_perfectly_specified": corr_ceiling,
+        "corr_fraction_of_ceiling": float(corr / corr_ceiling) if corr_ceiling else float("nan"),
+    }
+
+
+def gaussian_crps(y, mu, sigma):
+    """Mean CRPS of N(mu, sigma^2) forecasts (Gneiting & Raftery 2007, closed form)."""
+    s = np.maximum(sigma, 1e-6)
+    z = (y - mu) / s
+    phi = np.exp(-0.5 * z ** 2) / math.sqrt(2 * math.pi)
+    Phi = 0.5 * (1 + np.vectorize(math.erf)(z / math.sqrt(2)))
+    return float(np.mean(s * (z * (2 * Phi - 1) + 2 * phi - 1 / math.sqrt(math.pi))))
