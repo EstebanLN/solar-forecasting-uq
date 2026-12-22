@@ -1,0 +1,61 @@
+{
+  "run": "runs/sgld_protocol/mlp_lora_r8_indep_preds/uniandes_H36_seed42_20261221_142109",
+  "ensemble": "runs/mlp_combined_uq/uniandes_H36_L24_P16_mlp_v2_M3/per_sample.npz",
+  "n_draws": 400,
+  "n_chains": 4,
+  "converged": true,
+  "pred_rhat_max": 1.0695966559022931,
+  "n_day_test": 5465,
+  "sgld": {
+    "rmse_day": 282.93751704538073,
+    "sigma_epi_day_mean": 44.02743119549061,
+    "sigma_a_day_mean": 279.9273986816406,
+    "sigma_tot_day_mean": 283.86452932116117,
+    "coverage_day_epistemic": {
+      "80": 0.1494967978042086,
+      "90": 0.19322964318389754,
+      "95": 0.2334858188472095
+    },
+    "coverage_day_combined": {
+      "80": 0.8098810612991766,
+      "90": 0.8993595608417201,
+      "95": 0.9451052150045746
+    },
+    "crps_day_epistemic": 199.67147051437323,
+    "crps_day_combined": 158.49420902565998,
+    "interval_score_skill_vs_constant": 0.0018674309086498253,
+    "corr_sigma_vs_abs_error": 0.14449243789139338,
+    "corr_fraction_of_ceiling": 11.416353411569515
+  },
+  "ensemble_M3": {
+    "rmse_day": 281.81410401466593,
+    "sigma_epi_day_mean": 28.365575790405273,
+    "sigma_a_day_mean": 279.9273986816406,
+    "sigma_tot_day_mean": 281.64813232421875,
+    "coverage_day_epistemic": {
+      "80": 0.08581884720951509,
+      "90": 0.11399817017383349,
+      "95": 0.13302836230558096
+    },
+    "coverage_day_combined": {
+      "80": 0.8422689844464776,
+      "90": 0.9105215004574565,
+      "95": 0.9423604757548033
+    },
+    "crps_day_epistemic": 215.6106660091135,
+    "crps_day_combined": 159.38337142067783,
+    "interval_score_skill_vs_constant": -0.0010185463950818097,
+    "corr_sigma_vs_abs_error": 0.08032673899097141,
+    "corr_fraction_of_ceiling": 12.17780803161482
+  },
+  "provenance": {
+    "git_commit": "d58a42ca3dfc2d5d250c63daf0064f2005228a40",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/analysis/sgld_band.py",
+      "runs/sgld_protocol/mlp_ticket_r10_preds/uniandes_H36_seed42_20261221_142128",
+      "runs/sgld_protocol/mlp_lora_r8_preds/uniandes_H36_seed42_20261221_142107",
+      "runs/sgld_protocol/mlp_lora_r8_indep_preds/uniandes_H36_seed42_20261221_142109"
+    ]
+  }
+}
