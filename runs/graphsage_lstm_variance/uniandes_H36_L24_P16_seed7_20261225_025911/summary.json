@@ -1,0 +1,43 @@
+{
+  "provenance": {
+    "git_commit": "5934ddc08814ccb61ae1bf9a1ffe97e372b7125e",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/variance_net.py",
+      "--arch",
+      "graphsage",
+      "--site",
+      "uniandes",
+      "--hours_ahead",
+      "6",
+      "--seed",
+      "7"
+    ]
+  },
+  "run_name": "uniandes_H36_L24_P16_seed7_20261225_025911",
+  "method": "variance_net",
+  "arch": "graphsage",
+  "site": "uniandes",
+  "seed": 7,
+  "horizon_hours": 6.0,
+  "source_mean_ckpt": "runs/graphsage_lstm_optuna_v2/uniandes_H36_L24_P16_seed7_20261112_063739/best_model.pt",
+  "day_threshold": 20.0,
+  "protocol": {
+    "epochs": 300,
+    "patience": 40,
+    "lr": 0.001,
+    "weight_decay": 1e-05,
+    "batch_size": 16,
+    "debug": false
+  },
+  "best_epoch": 49,
+  "best_val_gamma_nll": 0.5211596303668461,
+  "train_seconds_total": 21720.904898643494,
+  "test": {
+    "gamma_nll": 0.5491106766357756,
+    "sigma_a_mean": 297.035400390625,
+    "sigma_a_std": 89.80810546875,
+    "abs_residual_mean": 216.54495239257812,
+    "corr_sigma_a_vs_abs_residual": 0.3442698819806505
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "provenance": {
+    "git_commit": "5934ddc08814ccb61ae1bf9a1ffe97e372b7125e",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/deep_ensemble.py",
+      "--arch",
+      "graphsage",
+      "--site",
+      "elpaso",
+      "--hours_ahead",
+      "6"
+    ]
+  },
+  "run_name": "elpaso_H36_L24_P16_graphsage_v2_M3",
+  "method": "deep_ensemble",
+  "arch": "graphsage",
+  "site": "elpaso",
+  "optuna_version": "v2",
+  "day_threshold": 20.0,
+  "temporal": {
+    "history_steps_L": 24,
+    "horizon_steps_H": 36,
+    "horizon_hours": 6.0
+  },
+  "ensemble": {
+    "n_members": 3,
+    "seeds": [
+      1,
+      7,
+      42
+    ],
+    "member_ckpts": [
+      "runs/graphsage_lstm_optuna_v2/elpaso_H36_L24_P16_seed1_20260807_062456/best_model.pt",
+      "runs/graphsage_lstm_optuna_v2/elpaso_H36_L24_P16_seed7_20261112_203257/best_model.pt",
+      "runs/graphsage_lstm_optuna_v2/elpaso_H36_L24_P16_seed42_20260807_160708/best_model.pt"
+    ]
+  },
+  "baselines": {
+    "persistence_test": {
+      "n": 17429,
+      "rmse": 493.3387930032827,
+      "mae": 362.90153252624935,
+      "n_day": 8757,
+      "rmse_day": 566.416419542736,
+      "mae_day": 483.8490059495261,
+      "day_threshold": 20.0
+    }
+  },
+  "best_model": {
+    "inference_method": "deep_ensemble_mean",
+    "final_test": {
+      "n": 17429,
+      "rmse": 200.15929024560646,
+      "mae": 140.5941968725124,
+      "n_day": 8757,
+      "rmse_day": 224.35432657681878,
+      "mae_day": 171.48268692708797,
+      "day_threshold": 20.0,
+      "ensemble_std_mean": 46.51471710205078,
+      "ensemble_std_day_mean": 64.58601379394531,
+      "n_checkpoints": 3,
+      "coverage_80": 0.1670778587411785,
+      "coverage_day_80": 0.2850291195614937,
+      "coverage_90": 0.22669114693900969,
+      "coverage_day_90": 0.3574283430398538,
+      "coverage_95": 0.28928796832864767,
+      "coverage_day_95": 0.42206235011990406,
+      "ensemble_median_day_mean": 463.80072021484375,
+      "coverage_pct_80": 0.1151529060760801,
+      "coverage_day_pct_80": 0.2084047048075825,
+      "coverage_pct_90": 0.1312180848011934,
+      "coverage_day_pct_90": 0.23238552015530434,
+      "coverage_pct_95": 0.1385047908657984,
+      "coverage_day_pct_95": 0.2422062350119904,
+      "band_pct95_width_day_mean": 143.2794189453125,
+      "nll_day": 36.46046829223633,
+      "crps_day": 142.71494398853915,
+      "err_by_sigma_quartile_day": [
+        101.92961120605469,
+        139.3810272216797,
+        198.20956420898438,
+        246.44232177734375
+      ],
+      "sigma_by_quartile_day": [
+        19.118757247924805,
+        42.98611068725586,
+        72.3343276977539,
+        123.92565155029297
+      ],
+      "skill_vs_persistence": 0.594276199065752,
+      "skill_day_vs_persistence": 0.6039056799272555
+    }
+  }
+}

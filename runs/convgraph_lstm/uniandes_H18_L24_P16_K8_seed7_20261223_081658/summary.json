@@ -1,0 +1,84 @@
+{
+  "provenance": {
+    "git_commit": "5bd53530a5565b41b1c2260d4affa37c5c2b46b1",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/tuning/tune_convgraph_lstm.py",
+      "--site",
+      "uniandes",
+      "--hours_ahead",
+      "3",
+      "--seed",
+      "7",
+      "--n_trials",
+      "25",
+      "--num_workers",
+      "4"
+    ]
+  },
+  "model": "convgraph_lstm",
+  "site": "uniandes",
+  "seed": 7,
+  "patch": 16,
+  "k_neighbors": 8,
+  "temporal": {
+    "horizon_hours": 3,
+    "history_steps": 24
+  },
+  "baselines": {
+    "persistence_val": {
+      "n": 12424,
+      "rmse": 279.2358520044971,
+      "mae": 159.75912910495813,
+      "n_day": 5363,
+      "rmse_day": 388.4280430826495,
+      "mae_day": 303.88528883087827,
+      "day_threshold": 20.0
+    },
+    "persistence_test": {
+      "n": 12093,
+      "rmse": 289.8663399192236,
+      "mae": 166.1633237410072,
+      "n_day": 5413,
+      "rmse_day": 405.0128725291247,
+      "mae_day": 313.1511483465731,
+      "day_threshold": 20.0
+    }
+  },
+  "optuna": {
+    "n_trials": 25,
+    "best_value": 255.3526403057672,
+    "best_params": {
+      "base_c": 48,
+      "emb_c": 192,
+      "base_n": 16,
+      "emb_n": 64,
+      "hidden_g": 64,
+      "n_sage_layers": 3,
+      "concat_agg": false,
+      "hidden_t": 64,
+      "n_lstm_layers": 1,
+      "dropout": 0.2,
+      "lr": 0.0019141090043068645,
+      "weight_decay": 1.029040223894862e-06,
+      "l1_reg": 1e-05,
+      "batch_size": 8
+    }
+  },
+  "best_model": {
+    "arch": "SmallResNet(center) + per-neighbour ResNet -> GraphSAGE(K nodes) -> concat -> LSTM",
+    "best_ckpt_path": "runs/convgraph_lstm/uniandes_H18_L24_P16_K8_seed7_20261223_081658/best_model.pt",
+    "final_test": {
+      "n": 12075,
+      "rmse": 174.5458624285222,
+      "mae": 113.68956980703287,
+      "n_day": 5402,
+      "rmse_day": 253.03734672275695,
+      "mae_day": 198.56275756762497,
+      "day_threshold": 20.0,
+      "skill_vs_persistence": 0.39784018221238837,
+      "skill_day_vs_persistence": 0.37523628534902864
+    },
+    "n_params": 1897729
+  }
+}

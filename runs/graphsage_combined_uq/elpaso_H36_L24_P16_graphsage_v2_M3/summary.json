@@ -1,0 +1,91 @@
+{
+  "provenance": {
+    "git_commit": "5934ddc08814ccb61ae1bf9a1ffe97e372b7125e",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/combined_uq.py",
+      "--arch",
+      "graphsage",
+      "--site",
+      "elpaso",
+      "--hours_ahead",
+      "6"
+    ]
+  },
+  "method": "combined_uq",
+  "arch": "graphsage",
+  "site": "elpaso",
+  "optuna_version": "v2",
+  "member_runs": {
+    "1": "elpaso_H36_L24_P16_seed1_20260807_062456",
+    "7": "elpaso_H36_L24_P16_seed7_20261112_203257",
+    "42": "elpaso_H36_L24_P16_seed42_20260807_160708"
+  },
+  "temporal": {
+    "horizon_hours": 6.0,
+    "history_steps": 24,
+    "horizon_steps_H": 36
+  },
+  "ensemble_seeds": [
+    1,
+    7,
+    42
+  ],
+  "variance_net_seeds": [
+    1,
+    7,
+    42
+  ],
+  "baselines": {
+    "persistence_test": {
+      "n": 17429,
+      "rmse": 493.3387930032827,
+      "mae": 362.90153252624935,
+      "n_day": 8757,
+      "rmse_day": 566.416419542736,
+      "mae_day": 483.8490059495261,
+      "day_threshold": 20.0
+    }
+  },
+  "final_test": {
+    "n": 17429,
+    "rmse": 200.1592855044078,
+    "mae": 140.59419408528308,
+    "n_day": 8757,
+    "rmse_day": 224.35432948148002,
+    "mae_day": 171.48269053323364,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.603905674799118,
+    "sigma_epi_day_mean": 64.58601379394531,
+    "sigma_a_day_mean": 216.0421905517578,
+    "sigma_tot_day_mean": 227.82998657226562,
+    "coverage_day_epistemic": {
+      "80": 0.2850291195614937,
+      "90": 0.3574283430398538,
+      "95": 0.42206235011990406
+    },
+    "coverage_day_aleatoric": {
+      "80": 0.8138631951581592,
+      "90": 0.9202923375585246,
+      "95": 0.9607171405732556
+    },
+    "coverage_day_combined": {
+      "80": 0.8473221422861711,
+      "90": 0.939134406760306,
+      "95": 0.9673404133835789
+    },
+    "sharpness_day_combined": {
+      "level": "90",
+      "interval_score_model": 866.489013671875,
+      "interval_score_constant_width": 927.7057495117188,
+      "interval_score_skill_vs_constant": 0.06598723342187329,
+      "constant_width": 380.74700927734375,
+      "mean_width": 374.7470703125,
+      "width_cv": 0.3325846195220947,
+      "corr_sigma_vs_abs_error": 0.4607439447578287,
+      "r2_sigma_vs_abs_error": 0.21228498263100512,
+      "corr_ceiling_if_perfectly_specified": 0.38543951759693557,
+      "corr_fraction_of_ceiling": 1.1953728762177442
+    }
+  }
+}
