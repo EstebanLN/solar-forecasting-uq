@@ -85,7 +85,7 @@ def fig_skill_day(df: pd.DataFrame) -> None:
     horizons   = [1.0, 3.0, 6.0]
     models     = [m for m in MODEL_ORDER if m in df["model"].unique()]
 
-    fig, axes = plt.subplots(1, len(sites), figsize=(7.0, 3.0), sharey=False, squeeze=False)
+    fig, axes = plt.subplots(1, len(sites), figsize=(plot_style.FULL_WIDTH_IN, 3.0), sharey=False, squeeze=False)
     axes = axes.flatten()
     fig.subplots_adjust(wspace=0.35)
 
@@ -118,7 +118,7 @@ def fig_skill_day(df: pd.DataFrame) -> None:
         ax.set_xticks(np.arange(len(horizons)))
         ax.set_xticklabels([HORIZON_LABELS[h] for h in horizons])
         ax.set_xlabel("Forecast horizon")
-        ax.set_ylabel(r"$\mathrm{Skill}_\mathrm{day}$")
+        ax.set_ylabel(r"Skill$_\mathrm{day}$")
         ax.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.2f"))
         ax.grid(axis="y", linestyle=":", linewidth=0.5, alpha=0.7, zorder=0)
         ax.set_axisbelow(True)
@@ -141,7 +141,7 @@ def fig_rmse_day(df: pd.DataFrame) -> None:
     horizons = [1.0, 3.0, 6.0]
     models   = [m for m in MODEL_ORDER if m in df["model"].unique()]
 
-    fig, axes = plt.subplots(1, len(sites), figsize=(7.0, 3.0), sharey=False, squeeze=False)
+    fig, axes = plt.subplots(1, len(sites), figsize=(plot_style.FULL_WIDTH_IN, 3.0), sharey=False, squeeze=False)
     axes = axes.flatten()
     fig.subplots_adjust(wspace=0.35)
 
@@ -180,7 +180,7 @@ def fig_rmse_day(df: pd.DataFrame) -> None:
         ax.set_xticks(np.arange(len(horizons)))
         ax.set_xticklabels([HORIZON_LABELS[h] for h in horizons])
         ax.set_xlabel("Forecast horizon")
-        ax.set_ylabel(r"$\mathrm{RMSE}_\mathrm{day}$ (W/m²)")
+        ax.set_ylabel(r"RMSE$_\mathrm{day}$ (W/m²)")
         ax.yaxis.set_major_formatter(mticker.FormatStrFormatter("%d"))
         ax.grid(axis="y", linestyle=":", linewidth=0.5, alpha=0.7, zorder=0)
         ax.set_axisbelow(True)
@@ -286,7 +286,7 @@ def fig_timeseries() -> None:
     pers_vals    = ground["ghi"].reindex(test_labels).values
     ypers_w      = pers_vals[mask]
 
-    fig, ax = plt.subplots(figsize=(7.0, 2.8))
+    fig, ax = plt.subplots(figsize=(plot_style.FULL_WIDTH_IN, 2.8))
 
     ax.plot(ts_w, yt_w,   color=plot_style.INK, linewidth=1.0, label="Observed GHI", zorder=4)
     ax.plot(ts_w, ypers_w, color=PALETTE["Persistence"], linewidth=0.9,

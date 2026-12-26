@@ -91,6 +91,7 @@ def fig_reliability(arch):
                 ax.plot(LEVELS, coverage_curve(y, mmu, np.sqrt(msig ** 2 + sa ** 2)), color=C_SWAG,
                         lw=1.4, label="MultiSWAG, combined")
             ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.set_aspect("equal")
+            ax.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0", "0.25", "0.5", "0.75", "1"])
             style_axes(ax)
             if i == 1:
                 ax.set_xlabel("Nominal coverage")

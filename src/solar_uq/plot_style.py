@@ -1,13 +1,20 @@
 """The one palette and plot format of every figure in the two articles.
 
 Colours are Okabe & Ito's colour-blind-safe set. The TikZ diagrams use the same hex codes, defined
-as cInput, cSpatial, cGraph, cTemporal, cOutput and cMuted in docs/articles/*/main.tex: change a colour
-here and there together. Each figure colours one kind of thing (models, UQ methods or sites) and
+as cInput, cSpatial, cGraph, cTemporal, cOutput and cMuted in docs/articles/diagram_style.tex: change a
+colour here and there together. The type follows the Elsevier cas template, which sets the contents of
+every figure in its sans serif (Computer Modern Sans, here its Latin Modern cut) at 9 pt, with STIX
+for mathematics. Each figure colours one kind of thing (models, UQ methods or sites) and
 carries a legend, so a hue may mean a model in one figure and a method in another.
 """
 from __future__ import annotations
 
+import shutil
+import subprocess
+from pathlib import Path
+
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 
 OKABE_ITO = {
     "blue": "#0072B2", "vermillion": "#D55E00", "green": "#009E73", "orange": "#E69F00",
@@ -15,7 +22,7 @@ OKABE_ITO = {
 }
 GREY, INK, GRID = "#999999", "#333333", "#E5E5E5"
 
-# LaTeX names of the diagram colours (main.tex)
+# LaTeX names of the diagram colours (diagram_style.tex)
 ROLE = {"cInput": OKABE_ITO["blue"], "cSpatial": OKABE_ITO["purple"], "cGraph": OKABE_ITO["orange"],
         "cTemporal": OKABE_ITO["green"], "cOutput": OKABE_ITO["vermillion"], "cMuted": GREY}
 
@@ -38,15 +45,27 @@ SITE = {"elpaso": OKABE_ITO["blue"], "uniandes": OKABE_ITO["vermillion"]}
 SITE_LABEL = {"elpaso": "El Paso", "uniandes": "Uniandes"}
 
 RC = {
-    "font.family": "serif", "font.size": 9, "axes.titlesize": 10, "axes.labelsize": 9,
+    "font.family": "sans-serif", "font.sans-serif": ["Latin Modern Sans"], "mathtext.fontset": "stix",
+    "font.size": 9, "axes.titlesize": 10, "axes.labelsize": 9,
     "legend.fontsize": 8, "xtick.labelsize": 8, "ytick.labelsize": 8,
     "figure.dpi": 150, "savefig.dpi": 300, "savefig.bbox": "tight",
 }
-FULL_WIDTH_IN = 7.0      # two-column figure* in the Elsevier cas template
-COLUMN_WIDTH_IN = 3.4
+FULL_WIDTH_IN = 6.48     # \textwidth of the cas-sc template (468 pt), so a figure is placed at 9 pt unscaled
+LATIN_MODERN_SANS = ("lmsans10-regular.otf", "lmsans10-bold.otf", "lmsans10-oblique.otf")
+
+
+def _register_latin_modern_sans() -> None:
+    """Linux finds the font through fontconfig; a MiKTeX or TeX Live install is found through kpsewhich."""
+    if any(f.name == "Latin Modern Sans" for f in font_manager.fontManager.ttflist) or not shutil.which("kpsewhich"):
+        return
+    found = subprocess.run(["kpsewhich", LATIN_MODERN_SANS[0]], capture_output=True, text=True).stdout.strip()
+    if found:
+        for name in LATIN_MODERN_SANS:
+            font_manager.fontManager.addfont(str(Path(found).with_name(name)))
 
 
 def apply() -> None:
+    _register_latin_modern_sans()
     plt.rcParams.update(RC)
 
 
