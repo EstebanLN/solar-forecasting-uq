@@ -296,8 +296,6 @@ def fig_timeseries() -> None:
 
     ax.set_xlabel("Date (America/Bogota)")
     ax.set_ylabel("GHI (W/m²)")
-    ax.set_title("El Paso (César) — 6-hour forecast, test set sample (Jan 2024)",
-                 fontweight="bold")
     ax.legend(loc="upper right", framealpha=0.9)
     ax.set_ylim(bottom=0)
     ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%b %d"))

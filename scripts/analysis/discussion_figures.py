@@ -75,7 +75,6 @@ def fig_diurnal_profile() -> None:
                          color=SITE_COLORS[site], alpha=0.18, linewidth=0)
     ax.set_xlabel("Local hour of day (America/Bogotá)")
     ax.set_ylabel("GHI (W/m²)")
-    ax.set_title("Diurnal GHI profile: mean ± 1 std", fontweight="bold")
     ax.set_xlim(0, 23)
     ax.set_xticks(range(0, 24, 3))
     ax.legend(loc="upper left", framealpha=0.9)
@@ -108,7 +107,6 @@ def fig_acf() -> None:
                 transform=ax.get_xaxis_transform())
     ax.set_xlabel("Lag (hours)")
     ax.set_ylabel("Autocorrelation")
-    ax.set_title("Autocorrelation of raw GHI series", fontweight="bold", pad=16)
     ax.set_xlim(0, 6)
     ax.legend(loc="upper right", framealpha=0.9)
     ax.grid(axis="both", linestyle=":", linewidth=0.5, alpha=0.6)
@@ -132,8 +130,6 @@ def fig_delta_hist() -> None:
                 label=SITE_LABELS[site])
     ax.set_xlabel("1-hour daytime GHI change,  GHI(t) - GHI(t-1h)  (W/m²)")
     ax.set_ylabel("Density")
-    ax.set_title("Distribution of 1-hour GHI changes (daytime only)",
-                 fontweight="bold")
     ax.legend(loc="upper right", framealpha=0.9)
     ax.grid(axis="both", linestyle=":", linewidth=0.5, alpha=0.6)
     ax.set_axisbelow(True)
@@ -171,8 +167,6 @@ def fig_patch_snapshot(channel: int = 1) -> None:
         ax.set_xlabel("pixel (E-W)")
         ax.set_ylabel("pixel (N-S)")
         fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-    fig.suptitle(f"Example 16$\\times$16 satellite patch (ABI channel index {channel})",
-                 fontweight="bold", fontsize=10)
     fig.tight_layout()
     for ext in ("pdf", "png"):
         fig.savefig(FIGURES_DIR / f"fig7_patch_snapshot.{ext}")
