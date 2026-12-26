@@ -24,23 +24,16 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 from matplotlib.patches import Patch
-from solar_uq import paths
+from solar_uq import paths, plot_style
 
 FIGURES_DIR = paths.FIGURES
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
-# ── Colour palette (colour-blind friendly) ──────────────────────────────────
 # The paper's deep-learning bars are the Optuna-tuned models of the v2 study at
 # both sites (v1 is kept only as a record; it enters no figure). Every bar averages the seeds
 # results/summary.csv was built on ({1, 7, 42}, scripts/analysis/results_table.py).
 # The fixed-configuration baselines from scripts/training/ are excluded.
-PALETTE = {
-    "Persistence":     "#999999",
-    "SARIMA":          "#E69F00",
-    "ResNet-LSTM":     "#0072B2",
-    "GraphSAGE-LSTM":  "#D55E00",
-    "FlatMLP":         "#009E73",
-}
+PALETTE = plot_style.MODEL
 
 MODEL_ORDER = [
     "Persistence",
@@ -53,19 +46,7 @@ MODEL_ORDER = [
 HORIZON_LABELS = {1.0: "1 h", 3.0: "3 h", 6.0: "6 h"}
 SITE_LABELS    = {"elpaso": "El Paso (César)", "uniandes": "Uniandes (Bogotá)"}
 
-# Publication style
-plt.rcParams.update({
-    "font.family":      "serif",
-    "font.size":        9,
-    "axes.titlesize":   10,
-    "axes.labelsize":   9,
-    "legend.fontsize":  8,
-    "xtick.labelsize":  8,
-    "ytick.labelsize":  8,
-    "figure.dpi":       150,
-    "savefig.dpi":      300,
-    "savefig.bbox":     "tight",
-})
+plot_style.apply()
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
@@ -118,7 +99,7 @@ def fig_skill_day(df: pd.DataFrame) -> None:
             vals = [msub.loc[h, "skill_day_mean"] if h in msub.index else np.nan for h in horizons]
             errs = [msub.loc[h, "skill_day_std"]  if h in msub.index else np.nan for h in horizons]
             xs   = positions[:, mi]
-            color = PALETTE.get(model, "#888888")
+            color = PALETTE[model]
             # SARIMA is evaluated on a coarser on-the-hour subset of the test
             # set with its own recomputed persistence reference (Methodology,
             # SARIMA paragraph) and is hatched to flag it is not directly
@@ -143,7 +124,7 @@ def fig_skill_day(df: pd.DataFrame) -> None:
         ax.set_axisbelow(True)
 
     # Legend below both panels
-    handles = [Patch(facecolor=PALETTE.get(m, "#888888"), alpha=0.88, label=m) for m in models]
+    handles = [Patch(facecolor=PALETTE[m], alpha=0.88, label=m) for m in models]
     fig.legend(handles=handles, loc="lower center", ncol=3,
                bbox_to_anchor=(0.5, -0.18), frameon=True, edgecolor="gray")
 
@@ -174,7 +155,7 @@ def fig_rmse_day(df: pd.DataFrame) -> None:
             vals = [msub.loc[h, "rmse_day_mean"] if h in msub.index else np.nan for h in horizons]
             errs = [msub.loc[h, "rmse_day_std"]  if h in msub.index else np.nan for h in horizons]
             xs   = positions[:, mi]
-            color = PALETTE.get(model, "#888888")
+            color = PALETTE[model]
             hatch = "///" if model == "SARIMA" else None
             ax.bar(xs, vals, width=bar_w * 0.9, color=color, alpha=0.88, zorder=3,
                    hatch=hatch, edgecolor="white" if hatch else None, linewidth=0.4 if hatch else 0,
@@ -204,7 +185,7 @@ def fig_rmse_day(df: pd.DataFrame) -> None:
         ax.grid(axis="y", linestyle=":", linewidth=0.5, alpha=0.7, zorder=0)
         ax.set_axisbelow(True)
 
-    handles = [Patch(facecolor=PALETTE.get(m, "#888888"), alpha=0.88, label=m) for m in models]
+    handles = [Patch(facecolor=PALETTE[m], alpha=0.88, label=m) for m in models]
     fig.legend(handles=handles, loc="lower center", ncol=3,
                bbox_to_anchor=(0.5, -0.18), frameon=True, edgecolor="gray")
 
@@ -307,7 +288,7 @@ def fig_timeseries() -> None:
 
     fig, ax = plt.subplots(figsize=(7.0, 2.8))
 
-    ax.plot(ts_w, yt_w,   color="#333333", linewidth=1.0, label="Observed GHI", zorder=4)
+    ax.plot(ts_w, yt_w,   color=plot_style.INK, linewidth=1.0, label="Observed GHI", zorder=4)
     ax.plot(ts_w, ypers_w, color=PALETTE["Persistence"], linewidth=0.9,
             linestyle="--", alpha=0.75, label="Persistence (6 h)", zorder=3)
     ax.plot(ts_w, yp_w,   color=PALETTE["GraphSAGE-LSTM"], linewidth=1.2,

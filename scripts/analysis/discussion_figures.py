@@ -34,7 +34,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from solar_uq import paths
+from solar_uq import paths, plot_style
 
 FIGURES_DIR = paths.FIGURES
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -44,21 +44,10 @@ GROUND_FILES = {
     "uniandes": paths.ground_parquet("uniandes"),
 }
 SITE_LABELS = {"elpaso": "El Paso (César)", "uniandes": "Uniandes (Bogotá)"}
-SITE_COLORS = {"elpaso": "#0072B2", "uniandes": "#D55E00"}
+SITE_COLORS = plot_style.SITE
 TZ = "America/Bogota"  # both sites share UTC-5 year-round (no DST in Colombia)
 
-plt.rcParams.update({
-    "font.family": "serif",
-    "font.size": 9,
-    "axes.titlesize": 10,
-    "axes.labelsize": 9,
-    "legend.fontsize": 8,
-    "xtick.labelsize": 8,
-    "ytick.labelsize": 8,
-    "figure.dpi": 150,
-    "savefig.dpi": 300,
-    "savefig.bbox": "tight",
-})
+plot_style.apply()
 
 
 def _load_ground(site: str) -> pd.DataFrame:
