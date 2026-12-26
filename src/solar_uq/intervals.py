@@ -5,7 +5,9 @@ import math
 
 import numpy as np
 
-Z = {"80": 1.281552, "90": 1.644854, "95": 1.959964}
+from solar_uq.metrics import metrics_from_arrays
+
+Z ={"80": 1.281552, "90": 1.644854, "95": 1.959964}
 
 
 def coverage(y, mu, sigma, day_mask):
@@ -86,3 +88,22 @@ def gaussian_crps(y, mu, sigma):
     phi = np.exp(-0.5 * z ** 2) / math.sqrt(2 * math.pi)
     Phi = 0.5 * (1 + np.vectorize(math.erf)(z / math.sqrt(2)))
     return float(np.mean(s * (z * (2 * Phi - 1) + 2 * phi - 1 / math.sqrt(math.pi))))
+
+
+def band_scores(y, mu, sigma_epi, sigma_a, day, thr):
+    """Daytime scores of an epistemic band alone and combined with sigma_a as sqrt(epi^2 + a^2)."""
+    sigma_tot = np.sqrt(sigma_epi ** 2 + sigma_a ** 2)
+    sharp = sharpness(y, mu, sigma_tot, day, "90")
+    return {
+        "rmse_day": metrics_from_arrays(y, mu, day_threshold=thr)["rmse_day"],
+        "sigma_epi_day_mean": float(sigma_epi[day].mean()),
+        "sigma_a_day_mean": float(sigma_a[day].mean()),
+        "sigma_tot_day_mean": float(sigma_tot[day].mean()),
+        "coverage_day_epistemic": coverage(y, mu, sigma_epi, day),
+        "coverage_day_combined": coverage(y, mu, sigma_tot, day),
+        "crps_day_epistemic": gaussian_crps(y[day], mu[day], sigma_epi[day]),
+        "crps_day_combined": gaussian_crps(y[day], mu[day], sigma_tot[day]),
+        "interval_score_skill_vs_constant": sharp["interval_score_skill_vs_constant"],
+        "corr_sigma_vs_abs_error": sharp["corr_sigma_vs_abs_error"],
+        "corr_fraction_of_ceiling": sharp["corr_fraction_of_ceiling"],
+    }

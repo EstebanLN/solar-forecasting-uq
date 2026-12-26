@@ -19,27 +19,8 @@ from pathlib import Path
 import numpy as np
 
 from solar_uq import paths
-from solar_uq.intervals import coverage, gaussian_crps, sharpness
-from solar_uq.metrics import metrics_from_arrays
+from solar_uq.intervals import band_scores as scores
 from solar_uq.provenance import provenance
-
-
-def scores(y, mu, sigma_epi, sigma_a, day, thr):
-    sigma_tot = np.sqrt(sigma_epi ** 2 + sigma_a ** 2)
-    sharp = sharpness(y, mu, sigma_tot, day, "90")
-    return {
-        "rmse_day": metrics_from_arrays(y, mu, day_threshold=thr)["rmse_day"],
-        "sigma_epi_day_mean": float(sigma_epi[day].mean()),
-        "sigma_a_day_mean": float(sigma_a[day].mean()),
-        "sigma_tot_day_mean": float(sigma_tot[day].mean()),
-        "coverage_day_epistemic": coverage(y, mu, sigma_epi, day),
-        "coverage_day_combined": coverage(y, mu, sigma_tot, day),
-        "crps_day_epistemic": gaussian_crps(y[day], mu[day], sigma_epi[day]),
-        "crps_day_combined": gaussian_crps(y[day], mu[day], sigma_tot[day]),
-        "interval_score_skill_vs_constant": sharp["interval_score_skill_vs_constant"],
-        "corr_sigma_vs_abs_error": sharp["corr_sigma_vs_abs_error"],
-        "corr_fraction_of_ceiling": sharp["corr_fraction_of_ceiling"],
-    }
 
 
 def main() -> None:

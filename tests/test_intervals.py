@@ -28,6 +28,24 @@ def test_coverage_of_a_calibrated_band():
         assert abs(c - int(lvl) / 100) < 0.005
 
 
+def test_swag_band_rebuilds_the_multiswag_mixture(tmp_path):
+    """Two members at mu -+ 10 with sigma 30 mix to mu with sigma sqrt(30^2 + 10^2)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("swag_band", ROOT / "scripts" / "analysis" / "swag_band.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    y = np.linspace(0, 900, 50)
+    members = []
+    for k, shift in enumerate((-10.0, 10.0)):
+        d = tmp_path / f"m{k}"
+        d.mkdir()
+        np.savez(d / "test_pred.npz", y=y, mu=y + 5 + shift, sigma=np.full_like(y, 30.0))
+        members.append(d)
+    yy, mu, sigma = mod.mixture(members)
+    assert np.allclose(yy, y) and np.allclose(mu, y + 5)
+    assert np.allclose(sigma, math.sqrt(30.0 ** 2 + 10.0 ** 2))
+
+
 def test_sgld_band_scores_draws_like_the_ensemble(tmp_path):
     """Draws with exactly the ensemble's mean and spread must score as the ensemble does."""
     rng = np.random.default_rng(2)
