@@ -1,0 +1,75 @@
+{
+  "run": "runs/resnet_swag/multi_elpaso_h1_M3_lr0.003",
+  "ensemble": "runs/resnet_combined_uq/elpaso_H6_L24_P16_resnet_v2_M3/per_sample.npz",
+  "arch": "resnet",
+  "site": "elpaso",
+  "hours_ahead": 1,
+  "swa_lr": 0.003,
+  "members": [
+    "elpaso_H6_L24_P16_seed1_20261221_164057",
+    "elpaso_H6_L24_P16_seed7_20261221_160630",
+    "elpaso_H6_L24_P16_seed42_20261221_105540"
+  ],
+  "n_day_test": 8598,
+  "multiswag": {
+    "rmse_day": 137.05808625794018,
+    "sigma_epi_day_mean": 56.70499735375274,
+    "sigma_a_day_mean": 139.88706970214844,
+    "sigma_tot_day_mean": 152.3069345437122,
+    "coverage_day_epistemic": {
+      "80": 0.5341939986043266,
+      "90": 0.6360781577110955,
+      "95": 0.7033030937427309
+    },
+    "coverage_day_combined": {
+      "80": 0.8962549430100023,
+      "90": 0.9381251453826471,
+      "95": 0.9625494301000233
+    },
+    "crps_day_epistemic": 74.84290220993282,
+    "crps_day_combined": 71.07811561522921,
+    "interval_score_skill_vs_constant": 0.07357812082882154,
+    "corr_sigma_vs_abs_error": 0.36221412211871257,
+    "corr_fraction_of_ceiling": 0.9117926246081703
+  },
+  "ensemble_M3": {
+    "rmse_day": 138.1555623330052,
+    "sigma_epi_day_mean": 30.382007598876953,
+    "sigma_a_day_mean": 139.88706970214844,
+    "sigma_tot_day_mean": 145.03224182128906,
+    "coverage_day_epistemic": {
+      "80": 0.34124214933705516,
+      "90": 0.42184228890439635,
+      "95": 0.4811584089323098
+    },
+    "coverage_day_combined": {
+      "80": 0.8811351477087694,
+      "90": 0.9217259827866946,
+      "95": 0.9459176552686671
+    },
+    "crps_day_epistemic": 78.13860988833848,
+    "crps_day_combined": 69.8061758253916,
+    "interval_score_skill_vs_constant": 0.07866073914293292,
+    "corr_sigma_vs_abs_error": 0.31886143294031943,
+    "corr_fraction_of_ceiling": 0.7763359201556732
+  },
+  "provenance": {
+    "git_commit": "3c2c69be62647ff1cb06c6e62109e0040170f382",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/analysis/swag_band.py",
+      "runs/resnet_swag/multi_elpaso_h1_M3_lr0.003",
+      "runs/resnet_swag/multi_elpaso_h3_M3_lr0.01",
+      "runs/resnet_swag/multi_elpaso_h6_M3_lr0.01",
+      "runs/resnet_swag/multi_uniandes_h1_M3_lr0.003",
+      "runs/resnet_swag/multi_uniandes_h3_M3_lr0.01",
+      "runs/resnet_swag/multi_uniandes_h6_M3_lr0.01",
+      "runs/mlp_swag/multi_elpaso_h1_M3_lr0.0003",
+      "runs/mlp_swag/multi_elpaso_h3_M3_lr0.001",
+      "runs/mlp_swag/multi_elpaso_h6_M3_lr0.003",
+      "runs/mlp_swag/multi_uniandes_h1_M3_lr0.0003",
+      "runs/mlp_swag/multi_uniandes_h3_M3_lr0.001",
+      "runs/mlp_swag/multi_uniandes_h6_M3_lr0.003"
+    ]
+  }
+}
