@@ -28,12 +28,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import pvlib
 from solar_uq import paths
+from solar_uq.clearsky import clear_sky_ghi
 
 GROUND = paths.ground_parquet("uniandes")
 
-UNIANDES = dict(latitude=4.602, longitude=-74.066, altitude=2600)
 CLEARSKY_MIN = 10.0     # W/m2: below this the ratio is numerically meaningless (night, twilight)
 CSI_MAX = 2.0
 RAW_COLS = ["relative_humidity_pct", "air_pressure_hpa", "wind_direction_deg",
@@ -50,7 +49,7 @@ def derive(raw: pd.DataFrame) -> pd.DataFrame:
     rad = np.deg2rad(df["wind_direction_deg"])
     df["wind_x"] = (-df["wind_speed_ms"] * np.sin(rad)).fillna(0.0)
     df["wind_y"] = (-df["wind_speed_ms"] * np.cos(rad)).fillna(0.0)
-    cs = pvlib.location.Location(**UNIANDES).get_clearsky(idx, model="ineichen")["ghi"]
+    cs = clear_sky_ghi("uniandes", idx)
     df["clear_sky_index"] = (df["ghi"] / cs).where(cs > CLEARSKY_MIN, 0.0).clip(0.0, CSI_MAX).fillna(0.0)
     return df
 

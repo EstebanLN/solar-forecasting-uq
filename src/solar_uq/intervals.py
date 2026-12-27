@@ -18,6 +18,12 @@ def coverage(y, mu, sigma, day_mask):
     return cov
 
 
+def interval_score(y, lo, hi, alpha):
+    """Mean interval (Winkler) score of the central 1 - alpha interval [lo, hi]."""
+    miss = np.where(y < lo, lo - y, 0.0) + np.where(y > hi, y - hi, 0.0)
+    return float(np.mean((hi - lo) + (2.0 / alpha) * miss))
+
+
 def sharpness(y, mu, sigma, day_mask, level="90"):
     """Does a band of varying width beat a flat one at the same coverage?
 
@@ -41,9 +47,7 @@ def sharpness(y, mu, sigma, day_mask, level="90"):
         return {}
 
     def iscore(w):
-        lo, hi = mu - w, mu + w
-        pen = np.where(y < lo, lo - y, 0.0) + np.where(y > hi, y - hi, 0.0)
-        return float(np.mean(2.0 * w + (2.0 / alpha) * pen))
+        return interval_score(y, mu - w, mu + w, alpha)
 
     abs_err = np.abs(y - mu)
     w_const = float(np.quantile(abs_err, int(level) / 100.0))
@@ -88,6 +92,13 @@ def gaussian_crps(y, mu, sigma):
     phi = np.exp(-0.5 * z ** 2) / math.sqrt(2 * math.pi)
     Phi = 0.5 * (1 + np.vectorize(math.erf)(z / math.sqrt(2)))
     return float(np.mean(s * (z * (2 * Phi - 1) + 2 * phi - 1 / math.sqrt(math.pi))))
+
+
+def quantile_crps(y, q):
+    """Mean CRPS of forecasts given as m equally weighted, increasing quantiles, q of shape (n, m)."""
+    m = q.shape[1]
+    weight = 2 * np.arange(1, m + 1) - m - 1
+    return float(np.mean(np.abs(q - y[:, None]).mean(1) - (q * weight).sum(1) / m ** 2))
 
 
 def band_scores(y, mu, sigma_epi, sigma_a, day, thr):
