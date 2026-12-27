@@ -70,14 +70,14 @@ def cell_paths(site, h):
 
 
 def predict(fams):
-    import torch, torch.nn as nn
+    import torch
     from solar_uq import zoo
     from solar_uq.data import (GraphSeqDataset, PatchSeqDataset, TargetNormalizer, make_loader,
                                preload_patch_cache, read_history_steps_from_manifest)
     from solar_uq.loaders import FusionGraphSeqDataset, FusionPatchSeqDataset
     from solar_uq.loaders.fusion_dataset import SurfaceSeqDataset
     from solar_uq.models.surface_only_lstm import SurfaceOnlyLSTM
-    from solar_uq.train import collect_predictions, eval_model, seed_everything
+    from solar_uq.train import collect_predictions, fit_surface_only, seed_everything
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     if dev == "cuda":
         torch.cuda.set_per_process_memory_fraction(0.08)   # shares the GPU with running jobs
@@ -104,26 +104,7 @@ def predict(fams):
                     seed_everything(seed + 1000 * c["s"]["refit"]["kept_draw"])
                     model = SurfaceOnlyLSTM(d_tab=tr.d_tab, emb_dim=bp["emb_dim"], hidden_t=bp["hidden_t"],
                                             n_lstm_layers=bp["n_lstm_layers"], dropout=bp["dropout"]).to(dev)
-                    # same loop as tuning/tune_surface_only.fit
-                    tl = make_loader(tr, bp["batch_size"], shuffle=True, num_workers=2, seed=seed, device=dev)
-                    vl = make_loader(va, bp["batch_size"], shuffle=False, num_workers=0, seed=seed, device=dev)
-                    opt = torch.optim.Adam(model.parameters(), lr=bp["lr"], weight_decay=bp["weight_decay"])
-                    best, bad, state = float("inf"), 0, None
-                    for _ in range(60):
-                        model.train()
-                        for x, y in tl:
-                            opt.zero_grad(set_to_none=True)
-                            nn.functional.mse_loss(model(x.to(dev)), y.to(dev)).backward()
-                            opt.step()
-                        v = eval_model(model, vl, norm, DAY, dev)["rmse_day"]
-                        if v < best:
-                            best, bad = v, 0
-                            state = {k: t.detach().clone() for k, t in model.state_dict().items()}
-                        else:
-                            bad += 1
-                            if bad >= 8:
-                                break
-                    model.load_state_dict(state)
+                    fit_surface_only(model, tr, va, norm, bp, seed, dev, day_threshold=DAY)
                 else:
                     d_tab = 0
                     if two:

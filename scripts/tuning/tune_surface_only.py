@@ -29,7 +29,6 @@ from pathlib import Path
 import optuna
 import pandas as pd
 import torch
-import torch.nn as nn
 
 
 import sys
@@ -39,7 +38,7 @@ from solar_uq.data import (TargetNormalizer, make_loader, preload_patch_cache,
 from solar_uq.loaders.fusion_dataset import SurfaceSeqDataset, FusionPatchSeqDataset
 from solar_uq.metrics import eval_persistence, skill_score
 from solar_uq.models.surface_only_lstm import SurfaceOnlyLSTM
-from solar_uq.train import seed_everything, eval_model
+from solar_uq.train import eval_model, fit_surface_only, seed_everything
 from solar_uq.provenance import provenance
 
 
@@ -108,37 +107,16 @@ def main() -> None:
             dropout=tr.suggest_categorical("dropout", [0.0, 0.1, 0.2]),
         ).to(DEV)
 
-    def fit(model, lr, wd, bs, epochs, patience):
-        tl = make_loader(train_ds, bs, shuffle=True, num_workers=args.num_workers,
-                         seed=args.seed, device=DEV)
-        vl = make_loader(val_ds, bs, shuffle=False, num_workers=0, seed=args.seed, device=DEV)
-        opt = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=wd)
-        lf, best, bad, best_state = nn.MSELoss(), float("inf"), 0, None
-        for _ in range(epochs):
-            model.train()
-            for x, y in tl:
-                opt.zero_grad(set_to_none=True)
-                lf(model(x.to(DEV)), y.to(DEV)).backward()
-                opt.step()
-            v = eval_model(model, vl, normalizer, args.day_threshold, DEV)["rmse_day"]
-            if v < best:
-                best, bad = v, 0
-                best_state = {k: t.detach().clone() for k, t in model.state_dict().items()}
-            else:
-                bad += 1
-                if bad >= patience:
-                    break
-        if best_state:
-            model.load_state_dict(best_state)
-        return best
+    def fit(model, params):
+        return fit_surface_only(model, train_ds, val_ds, normalizer, params, args.seed, DEV,
+                                args.epochs, args.patience, args.num_workers, args.day_threshold)
 
     def objective(tr):
         seed_everything(args.seed)
         return fit(build(tr),
-                   tr.suggest_float("lr", 5e-5, 5e-3, log=True),
-                   tr.suggest_categorical("weight_decay", [1e-6, 1e-5, 1e-4, 1e-3]),
-                   tr.suggest_categorical("batch_size", [32, 64, 128]),
-                   args.epochs, args.patience)
+                   dict(lr=tr.suggest_float("lr", 5e-5, 5e-3, log=True),
+                        weight_decay=tr.suggest_categorical("weight_decay", [1e-6, 1e-5, 1e-4, 1e-3]),
+                        batch_size=tr.suggest_categorical("batch_size", [32, 64, 128])))
 
     t0 = time.time()
     # Study on disk, named per (site, horizon, seed). The in-memory version lost
@@ -180,7 +158,7 @@ def main() -> None:
         seed_everything(args.seed + 1000 * draw)
         cand = SurfaceOnlyLSTM(d_tab=d_tab, emb_dim=bp["emb_dim"], hidden_t=bp["hidden_t"],
                                n_lstm_layers=bp["n_lstm_layers"], dropout=bp["dropout"]).to(DEV)
-        v = fit(cand, bp["lr"], bp["weight_decay"], bp["batch_size"], args.epochs, args.patience)
+        v = fit(cand, bp)
         keep = v < best_val
         print(f"  draw {draw}/{args.refit_draws}: val_rmse_day={v:.2f} -> {'KEEP' if keep else 'discard'}", flush=True)
         refit_log.append({"draw": draw, "rng_seed": args.seed + 1000 * draw, "val_rmse_day": float(v)})

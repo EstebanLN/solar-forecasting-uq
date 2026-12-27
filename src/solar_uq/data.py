@@ -185,6 +185,17 @@ def _parse_history_ts(raw) -> List[str]:
     return list(raw)
 
 
+def drop_unmeasured(manifest: pd.DataFrame, bad: pd.Series) -> pd.DataFrame:
+    """Drop the rows whose target, origin or any history step is flagged in ``bad``
+    (solar_uq.clearsky.not_measured, one flag per ground timestamp)."""
+    steps = manifest["history_ts"].map(_parse_history_ts).tolist()
+    flat = pd.to_datetime(np.concatenate(steps), utc=True)
+    flags = bad.reindex(flat).to_numpy(bool).reshape(len(manifest), -1).any(axis=1)
+    for col in ("t_label", "t_target"):
+        flags |= bad.reindex(pd.to_datetime(manifest[col], utc=True)).to_numpy(bool)
+    return manifest[~flags].reset_index(drop=True)
+
+
 def filter_missing_patches(manifest: pd.DataFrame, patches_root: Path) -> pd.DataFrame:
     """Drop manifest rows where any history_ts patch file is absent.
 

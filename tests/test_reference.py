@@ -88,3 +88,14 @@ def test_interpolated_gap_and_night_readings_are_flagged_and_nothing_else():
     assert flag.iloc[401:699].all() and flag.sum() <= 300
     ghi.iloc[144 * 7] = 90.0
     assert not_measured(ghi, cs).iloc[144 * 7] and not interpolated(ghi).iloc[144 * 7]
+
+
+def test_drop_unmeasured_looks_at_target_origin_and_whole_history():
+    from solar_uq.data import drop_unmeasured
+    idx = pd.date_range("2023-01-01", periods=60, freq="10min", tz="UTC")
+    rows = range(3, 50)
+    man = pd.DataFrame({"t_label": [str(idx[i]) for i in rows], "t_target": [str(idx[i + 6]) for i in rows],
+                        "y": 1.0, "history_ts": [[str(t) for t in idx[i - 3:i + 1]] for i in rows]})
+    bad = pd.Series(False, idx); bad.iloc[20] = True
+    kept = {idx.get_loc(pd.Timestamp(t)) for t in drop_unmeasured(man, bad)["t_label"]}
+    assert set(rows) - kept == {14, 20, 21, 22, 23}

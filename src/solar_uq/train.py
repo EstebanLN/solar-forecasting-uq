@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
-from .data import TargetNormalizer
+from .data import TargetNormalizer, make_loader
 from .metrics import metrics_from_arrays
 
 
@@ -271,3 +271,34 @@ def train_one_model(
         "train_log": train_log,
         "train_seconds_total": total_train_seconds,
     }
+
+
+def fit_surface_only(model, train_ds, val_ds, normalizer, params, seed, device,
+                     epochs=60, patience=8, num_workers=2, day_threshold=20.0) -> float:
+    """Training loop of the surface-only baseline: plain Adam, early stopping on val RMSE_day.
+
+    ``params`` holds lr, weight_decay and batch_size. The best weights are loaded back into
+    ``model``; returns their val RMSE_day (W/m²).
+    """
+    bs = params["batch_size"]
+    tl = make_loader(train_ds, bs, shuffle=True, num_workers=num_workers, seed=seed, device=device)
+    vl = make_loader(val_ds, bs, shuffle=False, num_workers=0, seed=seed, device=device)
+    opt = torch.optim.Adam(model.parameters(), lr=params["lr"], weight_decay=params["weight_decay"])
+    loss_fn, best, bad, best_state = nn.MSELoss(), float("inf"), 0, None
+    for _ in range(epochs):
+        model.train()
+        for x, y in tl:
+            opt.zero_grad(set_to_none=True)
+            loss_fn(model(x.to(device)), y.to(device)).backward()
+            opt.step()
+        v = eval_model(model, vl, normalizer, day_threshold, device)["rmse_day"]
+        if v < best:
+            best, bad = v, 0
+            best_state = {k: t.detach().clone() for k, t in model.state_dict().items()}
+        else:
+            bad += 1
+            if bad >= patience:
+                break
+    if best_state:
+        model.load_state_dict(best_state)
+    return best
