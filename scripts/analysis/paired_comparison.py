@@ -64,7 +64,7 @@ def canonical(fam, site, h, seed):
     return best
 
 
-def paths(site, h):
+def cell_paths(site, h):
     return (paths.manifest_dir(site, h), paths.patch_dir(site, 16),
             paths.ground_parquet(site))
 
@@ -82,7 +82,7 @@ def predict(fams):
     if dev == "cuda":
         torch.cuda.set_per_process_memory_fraction(0.08)   # shares the GPU with running jobs
     for site, h in CELLS:
-        sd, patches, gpath = paths(site, h)
+        sd, patches, gpath = cell_paths(site, h)
         man = {k: pd.read_parquet(sd / f"manifest_{k}.parquet") for k in ("train", "val", "test")}
         norm = TargetNormalizer.from_train(man["train"]["y"].astype(float).to_numpy())
         L = read_history_steps_from_manifest(man["train"])
@@ -153,12 +153,12 @@ def predict(fams):
 
 def sarima():
     for site in ("elpaso", "uniandes"):
-        g = pd.read_parquet(paths(site, 1)[2])["ghi"]
+        g = pd.read_parquet(cell_paths(site, 1)[2])["ghi"]
         series = {"leaky": g.resample("1h").mean(),
                   "causal": g.resample("1h", label="right", closed="right").mean(),
                   "instant": sarima_lib.hourly_on_the_hour(g)}
-        tr = [pd.to_datetime(pd.read_parquet(paths(site, h)[0] / "manifest_train.parquet")["t_label"], utc=True) for h in (1, 3, 6)]
-        te = [pd.to_datetime(pd.read_parquet(paths(site, h)[0] / "manifest_test.parquet")["t_label"], utc=True) for h in (1, 3, 6)]
+        tr = [pd.to_datetime(pd.read_parquet(cell_paths(site, h)[0] / "manifest_train.parquet")["t_label"], utc=True) for h in (1, 3, 6)]
+        te = [pd.to_datetime(pd.read_parquet(cell_paths(site, h)[0] / "manifest_test.parquet")["t_label"], utc=True) for h in (1, 3, 6)]
         t0, t1 = min(x.min() for x in tr).floor("1h"), max(x.max() for x in tr).floor("1h")
         origins = pd.DatetimeIndex(sorted(set().union(*[set(x[x.dt.minute == 0]) for x in te])))
         for name, s in series.items():
@@ -201,7 +201,7 @@ def compare():
     res = {"provenance": provenance(), "same_sample": {}, "paired": {}}
     print("== misma muestra (origenes en punto, y >= 20), skill_day vs persistencia")
     for site, h in CELLS:
-        g = pd.read_parquet(paths(site, h)[2])["ghi"]
+        g = pd.read_parquet(cell_paths(site, h)[2])["ghi"]
         base = load("surface", site, h, SEEDS[0])
         S = {n: pd.read_parquet(OUT / "sarima" / f"{n}_{site}.parquet")[str(h)] for n in ("leaky", "causal", "instant")}
         cols = {f"sarima_{n}": s.reindex(base.index) for n, s in S.items()}
@@ -228,7 +228,7 @@ def compare():
     tests = []
     for fam in ("fusion_resnet", "fusion_graphsage"):
         for site, h in CELLS:
-            g = pd.read_parquet(paths(site, h)[2])["ghi"]
+            g = pd.read_parquet(cell_paths(site, h)[2])["ghi"]
             pairs = [(sd, load(fam, site, h, sd), load("surface", site, h, sd)) for sd in SEEDS]
             pairs = [(sd, a, b) for sd, a, b in pairs if a is not None and b is not None]
             idx = pairs[0][1].index
