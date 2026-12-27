@@ -1,0 +1,2375 @@
+{
+  "provenance": {
+    "git_commit": "0d697ca5783f41d96b7d66a9e859cdb52f892b96",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/analysis/reference_forecasts.py"
+    ]
+  },
+  "cells": {
+    "elpaso_h1": {
+      "alpha": 0.6136786605248647,
+      "mean_k": 0.8482237099212795,
+      "unmeasured_daytime_share": {
+        "train": 0.22871553094676828,
+        "val": 0.04899100413323608,
+        "test": 0.10490811816701559
+      },
+      "reported": {
+        "point": {
+          "n": 8598,
+          "references": {
+            "persistence": {
+              "rmse_day": 206.0076826828986,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -0.38406427817510447,
+              "skill_vs_climatology": -0.4298443875208704,
+              "skill_vs_cliper": -0.6314728955597164
+            },
+            "smart_persistence": {
+              "rmse_day": 148.84256889753757,
+              "skill_vs_persistence": 0.2774902034763119,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.033076577488241554,
+              "skill_vs_cliper": -0.17875514980476304
+            },
+            "climatology": {
+              "rmse_day": 144.07699500788624,
+              "skill_vs_persistence": 0.30062319457444897,
+              "skill_vs_smart_persistence": 0.03201754662627421,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.14101430183492814
+            },
+            "cliper": {
+              "rmse_day": 126.27098080732911,
+              "skill_vs_persistence": 0.3870569332033398,
+              "skill_vs_smart_persistence": 0.1516473966916455,
+              "skill_vs_climatology": 0.12358679607096534,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              118.74549336664018,
+              1.5248654921020337
+            ],
+            "skill_vs_persistence": [
+              0.42358706325811385,
+              0.007401983616548996
+            ],
+            "skill_vs_smart_persistence": [
+              0.20220744477754918,
+              0.010244821111302793
+            ],
+            "skill_vs_climatology": [
+              0.1758191975051916,
+              0.01058368473064399
+            ],
+            "skill_vs_cliper": [
+              0.059597917055635365,
+              0.012076135643776747
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              117.631925250928,
+              2.1292928485376934
+            ],
+            "skill_vs_persistence": [
+              0.42899253212806016,
+              0.010335987574867547
+            ],
+            "skill_vs_smart_persistence": [
+              0.20968896114722943,
+              0.01430567118203591
+            ],
+            "skill_vs_climatology": [
+              0.18354817683080313,
+              0.014778853823409764
+            ],
+            "skill_vs_cliper": [
+              0.06841679300474457,
+              0.01686288357723838
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              115.89412923930523,
+              0.6427872521089901
+            ],
+            "skill_vs_persistence": [
+              0.43742812049540136,
+              0.00312021009963209
+            ],
+            "skill_vs_smart_persistence": [
+              0.22136435767185583,
+              0.004318571339302005
+            ],
+            "skill_vs_climatology": [
+              0.19560975551328227,
+              0.004461414898844955
+            ],
+            "skill_vs_cliper": [
+              0.0821792267841606,
+              0.005090538206001477
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              143.09482061800563,
+              2.1230373943012495
+            ],
+            "skill_vs_persistence": [
+              0.3053908536107017,
+              0.010305622424621772
+            ],
+            "skill_vs_smart_persistence": [
+              0.03861629318887039,
+              0.01426364386227934
+            ],
+            "skill_vs_climatology": [
+              0.006817010514599153,
+              0.014735436383754665
+            ],
+            "skill_vs_cliper": [
+              -0.13323599534201147,
+              0.01681334365764282
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              148.03397671176248,
+              5.051859212014695
+            ],
+            "skill_vs_persistence": [
+              0.28141526187823446,
+              0.024522673845086038
+            ],
+            "skill_vs_smart_persistence": [
+              0.005432533123852057,
+              0.03394095687432244
+            ],
+            "skill_vs_climatology": [
+              -0.027464354761560877,
+              0.035063607564401064
+            ],
+            "skill_vs_cliper": [
+              -0.17235152340853732,
+              0.040008077704908995
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 1425,
+            "rmse_day": 123.59281135021486,
+            "skill_vs_persistence": 0.3945233386700472,
+            "skill_vs_smart_persistence": 0.16083867917599037,
+            "skill_vs_climatology": 0.14482014601959725,
+            "skill_vs_cliper": 0.0034029657639186306
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.8326354966271226,
+            "width90": 458.29437437682327,
+            "interval_score90": 689.5382195395871,
+            "crps": 70.0993194447484
+          },
+          "dressed_cliper": {
+            "coverage90": 0.7980925796696906,
+            "width90": 394.4807273511461,
+            "interval_score90": 704.5846637328085,
+            "crps": 62.972436297609356
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.42184228890439635,
+            "width90": 99.94792938232422,
+            "interval_score90": 1191.7027280694713,
+            "crps": 78.13861057836513
+          },
+          "resnet_combined": {
+            "coverage90": 0.9217259827866946,
+            "width90": 477.1137390136719,
+            "interval_score90": 644.5294137411106,
+            "crps": 69.80617624460591,
+            "interval_score90_constant_width": 699.5570910151246,
+            "crps_skill_vs_ch_peen": 0.004181826620635709,
+            "interval_skill_vs_ch_peen": 0.06527383765403083,
+            "crps_skill_vs_dressed_cliper": -0.10851954202153014,
+            "interval_skill_vs_dressed_cliper": 0.08523496619062365
+          }
+        }
+      },
+      "measured": {
+        "point": {
+          "n": 7696,
+          "references": {
+            "persistence": {
+              "rmse_day": 215.1056045880558,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -0.4195913751931042,
+              "skill_vs_climatology": -0.46818738506827673,
+              "skill_vs_cliper": -0.6916846946439985
+            },
+            "smart_persistence": {
+              "rmse_day": 151.5264239745014,
+              "skill_vs_persistence": 0.29557193888701105,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.03423239301419545,
+              "skill_vs_cliper": -0.19167016946259063
+            },
+            "climatology": {
+              "rmse_day": 146.51100178064294,
+              "skill_vs_persistence": 0.31888803148005807,
+              "skill_vs_smart_persistence": 0.03309932394829329,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.15222669248403076
+            },
+            "cliper": {
+              "rmse_day": 127.1546673378889,
+              "skill_vs_persistence": 0.4088732946712378,
+              "skill_vs_smart_persistence": 0.16084162746897357,
+              "skill_vs_climatology": 0.13211522825933886,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              121.91029908899976,
+              1.3626109525834806
+            ],
+            "skill_vs_persistence": [
+              0.4332537298483337,
+              0.006334613899033404
+            ],
+            "skill_vs_smart_persistence": [
+              0.1954518829698336,
+              0.008992563256246165
+            ],
+            "skill_vs_climatology": [
+              0.167910275628826,
+              0.009300400215838977
+            ],
+            "skill_vs_cliper": [
+              0.04124400903785334,
+              0.010716169379473978
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              121.41436892124932,
+              2.333617873770161
+            ],
+            "skill_vs_persistence": [
+              0.435559249356764,
+              0.01084870790902551
+            ],
+            "skill_vs_smart_persistence": [
+              0.19872477857934065,
+              0.015400732179641906
+            ],
+            "skill_vs_climatology": [
+              0.17129521028713215,
+              0.015927936096321704
+            ],
+            "skill_vs_cliper": [
+              0.04514422110346805,
+              0.0183525931263618
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              118.85937954897229,
+              0.6345245813857078
+            ],
+            "skill_vs_persistence": [
+              0.4474370866505437,
+              0.0029498282139178967
+            ],
+            "skill_vs_smart_persistence": [
+              0.21558645395753726,
+              0.004187550690779041
+            ],
+            "skill_vs_climatology": [
+              0.18873410116375297,
+              0.00433090057179265
+            ],
+            "skill_vs_cliper": [
+              0.06523777665882675,
+              0.004990179241313932
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              146.99079556181198,
+              2.398617697530674
+            ],
+            "skill_vs_persistence": [
+              0.31665752808574665,
+              0.011150884246480799
+            ],
+            "skill_vs_smart_persistence": [
+              0.029932920567389942,
+              0.01582969910208078
+            ],
+            "skill_vs_climatology": [
+              -0.0032747969458799173,
+              0.016371587583039693
+            ],
+            "skill_vs_cliper": [
+              -0.15600000093753877,
+              0.01886378021151833
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              151.89908964250588,
+              5.493643617039975
+            ],
+            "skill_vs_persistence": [
+              0.293839461164182,
+              0.025539286284802953
+            ],
+            "skill_vs_smart_persistence": [
+              -0.0024594104330423936,
+              0.03625535053849383
+            ],
+            "skill_vs_climatology": [
+              -0.0367759949517649,
+              0.037496457946994965
+            ],
+            "skill_vs_cliper": [
+              -0.19460097551011227,
+              0.04320441972013257
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 1280,
+            "rmse_day": 126.8724677724916,
+            "skill_vs_persistence": 0.4037600534478877,
+            "skill_vs_smart_persistence": 0.15205240972696854,
+            "skill_vs_climatology": 0.1362744516617448,
+            "skill_vs_cliper": -0.018462766392418617
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.9177494802494802,
+            "width90": 504.7522325623115,
+            "interval_score90": 581.452553516075,
+            "crps": 68.15561014749844
+          },
+          "dressed_cliper": {
+            "coverage90": 0.8794178794178794,
+            "width90": 434.56477397296317,
+            "interval_score90": 598.9565769251117,
+            "crps": 60.422142293917126
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.4325623700623701,
+            "width90": 105.32083129882812,
+            "interval_score90": 1214.068771034929,
+            "crps": 80.04855919803724
+          },
+          "resnet_combined": {
+            "coverage90": 0.9228170478170478,
+            "width90": 471.70159912109375,
+            "interval_score90": 647.5923070900614,
+            "crps": 70.62101149109436,
+            "interval_score90_constant_width": 722.5019087554232,
+            "crps_skill_vs_ch_peen": -0.03617312409441342,
+            "interval_skill_vs_ch_peen": -0.11374918413211144,
+            "crps_skill_vs_dressed_cliper": -0.1687935715282307,
+            "interval_skill_vs_dressed_cliper": -0.08120076152203382
+          }
+        }
+      }
+    },
+    "elpaso_h3": {
+      "alpha": 0.4548400851170307,
+      "mean_k": 0.8501228134500897,
+      "unmeasured_daytime_share": {
+        "train": 0.24254576206454428,
+        "val": 0.05671100362756953,
+        "test": 0.12163567055561973
+      },
+      "reported": {
+        "point": {
+          "n": 8657,
+          "references": {
+            "persistence": {
+              "rmse_day": 412.39159651553086,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -1.0931301901809052,
+              "skill_vs_climatology": -1.8859307659374211,
+              "skill_vs_cliper": -1.9213057050133058
+            },
+            "smart_persistence": {
+              "rmse_day": 197.02147456001705,
+              "skill_vs_persistence": 0.5222466310547209,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.3787631459694325,
+              "skill_vs_cliper": -0.3956636422891704
+            },
+            "climatology": {
+              "rmse_day": 142.89725913836187,
+              "skill_vs_persistence": 0.6534913408862824,
+              "skill_vs_smart_persistence": 0.27471226444997376,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.012257722705414142
+            },
+            "cliper": {
+              "rmse_day": 141.16687473269852,
+              "skill_vs_persistence": 0.657687314859283,
+              "skill_vs_smart_persistence": 0.2834949842500748,
+              "skill_vs_climatology": 0.012109290381755233,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              139.69943725472044,
+              7.981201558315031
+            ],
+            "skill_vs_persistence": [
+              0.6612456741720747,
+              0.01935345343055377
+            ],
+            "skill_vs_smart_persistence": [
+              0.29094309355519044,
+              0.040509297659752204
+            ],
+            "skill_vs_climatology": [
+              0.02237846899880073,
+              0.055852726682372136
+            ],
+            "skill_vs_cliper": [
+              0.010395055360945612,
+              0.05653735391838597
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              132.4548695508421,
+              1.4841421198016451
+            ],
+            "skill_vs_persistence": [
+              0.6788128791420371,
+              0.003598866059206308
+            ],
+            "skill_vs_smart_persistence": [
+              0.3277135406349147,
+              0.007532895198942081
+            ],
+            "skill_vs_climatology": [
+              0.07307620629314397,
+              0.010386078282751425
+            ],
+            "skill_vs_cliper": [
+              0.06171423146083477,
+              0.010513387950338125
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              133.0833296778619,
+              3.7855803087019013
+            ],
+            "skill_vs_persistence": [
+              0.6772889389542884,
+              0.009179576743774245
+            ],
+            "skill_vs_smart_persistence": [
+              0.32452373541990814,
+              0.0192140492154764
+            ],
+            "skill_vs_climatology": [
+              0.06867822041987186,
+              0.02649162294314174
+            ],
+            "skill_vs_cliper": [
+              0.057262336296265794,
+              0.026816349911195157
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              175.83189534093188,
+              7.953324403208345
+            ],
+            "skill_vs_persistence": [
+              0.5736288109975831,
+              0.01928585468377461
+            ],
+            "skill_vs_smart_persistence": [
+              0.10754959207571235,
+              0.04036780468205048
+            ],
+            "skill_vs_climatology": [
+              -0.23047773205139413,
+              0.05565764137930353
+            ],
+            "skill_vs_cliper": [
+              -0.24556058688606708,
+              0.05633987731376844
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              169.3334017520907,
+              2.798329694960478
+            ],
+            "skill_vs_persistence": [
+              0.5893868760109093,
+              0.006785612797653342
+            ],
+            "skill_vs_smart_persistence": [
+              0.14053327369393911,
+              0.014203171005646125
+            ],
+            "skill_vs_climatology": [
+              -0.18500104741779375,
+              0.019582808738486494
+            ],
+            "skill_vs_cliper": [
+              -0.1995264616626664,
+              0.01982284937779602
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 1432,
+            "rmse_day": 132.1610631651259,
+            "skill_vs_persistence": 0.6795482806235551,
+            "skill_vs_smart_persistence": 0.35145143144154,
+            "skill_vs_climatology": 0.07763811647652541,
+            "skill_vs_cliper": 0.05504549431873884
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.8345847291209426,
+            "width90": 457.0475546378414,
+            "interval_score90": 685.4508291569884,
+            "crps": 69.56311706941852
+          },
+          "dressed_cliper": {
+            "coverage90": 0.811019983828116,
+            "width90": 445.70613851077263,
+            "interval_score90": 726.7472660813362,
+            "crps": 71.5896091887936
+          },
+          "graphsage_epistemic": {
+            "coverage90": 0.3006815293981749,
+            "width90": 75.01876831054688,
+            "interval_score90": 1726.0377545921217,
+            "crps": 101.96200584805749
+          },
+          "graphsage_combined": {
+            "coverage90": 0.9171768511031535,
+            "width90": 640.0894165039062,
+            "interval_score90": 815.0337918708927,
+            "crps": 89.7963373539267,
+            "interval_score90_constant_width": 824.3931237853421,
+            "crps_skill_vs_ch_peen": -0.29086132331184955,
+            "interval_skill_vs_ch_peen": -0.18904778753170937,
+            "crps_skill_vs_dressed_cliper": -0.2543208207369725,
+            "interval_skill_vs_dressed_cliper": -0.12148174463125638
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.39401640291093915,
+            "width90": 135.17298889160156,
+            "interval_score90": 1431.2202666398673,
+            "crps": 98.73927450280607
+          },
+          "resnet_combined": {
+            "coverage90": 0.925724846944669,
+            "width90": 645.2960815429688,
+            "interval_score90": 798.4039812441509,
+            "crps": 90.48765356952015,
+            "interval_score90_constant_width": 815.0628542346883,
+            "crps_skill_vs_ch_peen": -0.30079929395947835,
+            "interval_skill_vs_ch_peen": -0.16478665906069367,
+            "crps_skill_vs_dressed_cliper": -0.26397747654815773,
+            "interval_skill_vs_dressed_cliper": -0.09859922218791684
+          }
+        }
+      },
+      "measured": {
+        "point": {
+          "n": 7604,
+          "references": {
+            "persistence": {
+              "rmse_day": 434.0553529036102,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -1.1492937763478146,
+              "skill_vs_climatology": -1.9812487054740857,
+              "skill_vs_cliper": -2.040945663956191
+            },
+            "smart_persistence": {
+              "rmse_day": 201.95254724143774,
+              "skill_vs_persistence": 0.5347308911398567,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.3870829284863837,
+              "skill_vs_cliper": -0.4148580791610139
+            },
+            "climatology": {
+              "rmse_day": 145.59515014853,
+              "skill_vs_persistence": 0.6645700849567404,
+              "skill_vs_smart_persistence": 0.279062571196646,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.020024145711993624
+            },
+            "cliper": {
+              "rmse_day": 142.73696437538956,
+              "skill_vs_persistence": 0.6711549266227184,
+              "skill_vs_smart_persistence": 0.2932153304075681,
+              "skill_vs_climatology": 0.019631050692448415,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              143.5665086891394,
+              8.488796460868846
+            ],
+            "skill_vs_persistence": [
+              0.6692437779450194,
+              0.019556944532726366
+            ],
+            "skill_vs_smart_persistence": [
+              0.2891077104489146,
+              0.04203361916856807
+            ],
+            "skill_vs_climatology": [
+              0.013933441171090114,
+              0.05830411557121881
+            ],
+            "skill_vs_cliper": [
+              -0.005811699284624032,
+              0.0594716056770258
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              135.26965827233298,
+              1.7243887140733423
+            ],
+            "skill_vs_persistence": [
+              0.688358506887549,
+              0.003972739196828378
+            ],
+            "skill_vs_smart_persistence": [
+              0.33019087840166855,
+              0.008538583630796247
+            ],
+            "skill_vs_climatology": [
+              0.07091920208649409,
+              0.011843723587730722
+            ],
+            "skill_vs_cliper": [
+              0.05231515281085882,
+              0.012080884034624009
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              136.09198144964842,
+              3.8529056940793978
+            ],
+            "skill_vs_persistence": [
+              0.6864639946512304,
+              0.008876530765731628
+            ],
+            "skill_vs_smart_persistence": [
+              0.3261190150429342,
+              0.01907827233034695
+            ],
+            "skill_vs_climatology": [
+              0.06527118993446442,
+              0.026463145854438333
+            ],
+            "skill_vs_cliper": [
+              0.04655404404051381,
+              0.026993047743025366
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              180.5012651338033,
+              8.802438497167712
+            ],
+            "skill_vs_persistence": [
+              0.584151505271525,
+              0.020279529876279297
+            ],
+            "skill_vs_smart_persistence": [
+              0.10621941837648148,
+              0.043586667350346636
+            ],
+            "skill_vs_climatology": [
+              -0.2397477865826135,
+              0.06045832219128067
+            ],
+            "skill_vs_cliper": [
+              -0.2645726769072652,
+              0.06166894844434147
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              174.1077925031623,
+              2.9593078238786306
+            ],
+            "skill_vs_persistence": [
+              0.5988811303939245,
+              0.006817812069549117
+            ],
+            "skill_vs_smart_persistence": [
+              0.13787770997999127,
+              0.014653481049390914
+            ],
+            "skill_vs_climatology": [
+              -0.19583511075434124,
+              0.020325593406508816
+            ],
+            "skill_vs_cliper": [
+              -0.21978068725960412,
+              0.020732596050563597
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 1263,
+            "rmse_day": 134.6875616771057,
+            "skill_vs_persistence": 0.6892558624244032,
+            "skill_vs_smart_persistence": 0.3553322151209608,
+            "skill_vs_climatology": 0.07783165164065331,
+            "skill_vs_cliper": 0.04589337141535155
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.9193845344555497,
+            "width90": 504.90271562605875,
+            "interval_score90": 578.6885896622152,
+            "crps": 67.64903448458116
+          },
+          "dressed_cliper": {
+            "coverage90": 0.8941346659652815,
+            "width90": 492.0647157465424,
+            "interval_score90": 623.2713725425994,
+            "crps": 69.58903643890909
+          },
+          "graphsage_epistemic": {
+            "coverage90": 0.30536559705418204,
+            "width90": 76.12610626220703,
+            "interval_score90": 1782.4569209452495,
+            "crps": 104.80414788015617
+          },
+          "graphsage_combined": {
+            "coverage90": 0.9112309310889006,
+            "width90": 627.1250610351562,
+            "interval_score90": 820.501340284513,
+            "crps": 91.25392982378946,
+            "interval_score90_constant_width": 845.8041262374674,
+            "crps_skill_vs_ch_peen": -0.3489317404018297,
+            "interval_skill_vs_ch_peen": -0.41786334643896406,
+            "crps_skill_vs_dressed_cliper": -0.31132624467217007,
+            "interval_skill_vs_dressed_cliper": -0.3164431681457236
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.39505523408732246,
+            "width90": 134.40467834472656,
+            "interval_score90": 1495.1384438095374,
+            "crps": 101.59585260319075
+          },
+          "resnet_combined": {
+            "coverage90": 0.9197790636507102,
+            "width90": 631.7586059570312,
+            "interval_score90": 801.6045054331242,
+            "crps": 91.86095778998369,
+            "interval_score90_constant_width": 837.4490692096132,
+            "crps_skill_vs_ch_peen": -0.35790493522743483,
+            "interval_skill_vs_ch_peen": -0.38520876297392803,
+            "crps_skill_vs_dressed_cliper": -0.32004928492761486,
+            "interval_skill_vs_dressed_cliper": -0.2861243765504988
+          }
+        }
+      }
+    },
+    "elpaso_h6": {
+      "alpha": 0.3334640524307091,
+      "mean_k": 0.851005084396245,
+      "unmeasured_daytime_share": {
+        "train": 0.2629125792639965,
+        "val": 0.06810293237582286,
+        "test": 0.14057325568116935
+      },
+      "reported": {
+        "point": {
+          "n": 8757,
+          "references": {
+            "persistence": {
+              "rmse_day": 566.416419542736,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -1.7763594199451895,
+              "skill_vs_climatology": -2.95928340380841,
+              "skill_vs_cliper": -2.8847989194086985
+            },
+            "smart_persistence": {
+              "rmse_day": 204.01408242522075,
+              "skill_vs_persistence": 0.6398160869172544,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.42607018938728514,
+              "skill_vs_cliper": -0.3992420763322464
+            },
+            "climatology": {
+              "rmse_day": 143.06033738274547,
+              "skill_vs_persistence": 0.7474290425792439,
+              "skill_vs_smart_persistence": 0.2987722431603085,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": 0.01881261753782648
+            },
+            "cliper": {
+              "rmse_day": 145.80327870070292,
+              "skill_vs_persistence": 0.742586419337192,
+              "skill_vs_smart_persistence": 0.2853273805049923,
+              "skill_vs_climatology": -0.019173317833152792,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              141.4855900266985,
+              2.9996896600037206
+            ],
+            "skill_vs_persistence": [
+              0.7502092362701652,
+              0.005295908728114463
+            ],
+            "skill_vs_smart_persistence": [
+              0.30649106010337024,
+              0.014703346084470558
+            ],
+            "skill_vs_climatology": [
+              0.011007574739837786,
+              0.020968003535307696
+            ],
+            "skill_vs_cliper": [
+              0.02961311098406468,
+              0.02057354050426618
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              147.86679195270264,
+              7.617954721379309
+            ],
+            "skill_vs_persistence": [
+              0.7389433165230725,
+              0.013449388927547776
+            ],
+            "skill_vs_smart_persistence": [
+              0.27521281768918243,
+              0.037340337641503726
+            ],
+            "skill_vs_climatology": [
+              -0.03359739434346446,
+              0.05324994237220442
+            ],
+            "skill_vs_cliper": [
+              -0.014152721875586805,
+              0.05224817157244475
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              143.01821965709496,
+              4.158553811447524
+            ],
+            "skill_vs_persistence": [
+              0.7475034008149825,
+              0.007341866633747489
+            ],
+            "skill_vs_smart_persistence": [
+              0.29897868834855157,
+              0.020383660588586087
+            ],
+            "skill_vs_climatology": [
+              0.00029440532869588293,
+              0.029068530715971045
+            ],
+            "skill_vs_cliper": [
+              0.019101484331672542,
+              0.028521675565224957
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              240.9987379604091,
+              19.788842569654648
+            ],
+            "skill_vs_persistence": [
+              0.5745202122583847,
+              0.03493691546871125
+            ],
+            "skill_vs_smart_persistence": [
+              -0.18128481669271382,
+              0.09699743436538533
+            ],
+            "skill_vs_climatology": [
+              -0.6845950622613026,
+              0.13832514959552572
+            ],
+            "skill_vs_cliper": [
+              -0.6529034196488699,
+              0.13572289146032251
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              236.44564015985358,
+              21.620540905540306
+            ],
+            "skill_vs_persistence": [
+              0.5825586406009654,
+              0.03817075239978816
+            ],
+            "skill_vs_smart_persistence": [
+              -0.1589672504422349,
+              0.10597572799154727
+            ],
+            "skill_vs_climatology": [
+              -0.6527686463318191,
+              0.1511288264873613
+            ],
+            "skill_vs_cliper": [
+              -0.6216757419098674,
+              0.148285697675714
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 1450,
+            "rmse_day": 131.1552698479226,
+            "skill_vs_persistence": 0.7680928822252416,
+            "skill_vs_smart_persistence": 0.39885023018284493,
+            "skill_vs_climatology": 0.08431707560297419,
+            "skill_vs_cliper": 0.10066892098958113
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.837158844353089,
+            "width90": 462.70175522865435,
+            "interval_score90": 689.4048051284591,
+            "crps": 69.42242792316338
+          },
+          "dressed_cliper": {
+            "coverage90": 0.829393627954779,
+            "width90": 476.4686232145366,
+            "interval_score90": 706.2310191960775,
+            "crps": 71.31857751002238
+          },
+          "graphsage_epistemic": {
+            "coverage90": 0.3574283430398538,
+            "width90": 212.46913146972656,
+            "interval_score90": 1929.9534373185822,
+            "crps": 142.71495535353898
+          },
+          "graphsage_combined": {
+            "coverage90": 0.939134406760306,
+            "width90": 749.494140625,
+            "interval_score90": 866.4890225372715,
+            "crps": 120.49038578117575,
+            "interval_score90_constant_width": 927.7057674002181,
+            "crps_skill_vs_ch_peen": -0.7356118099835731,
+            "interval_skill_vs_ch_peen": -0.25686536573503527,
+            "crps_skill_vs_dressed_cliper": -0.6894670363306568,
+            "interval_skill_vs_dressed_cliper": -0.2269200856167719
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.43051273267100604,
+            "width90": 252.42263793945312,
+            "interval_score90": 1756.4537985554882,
+            "crps": 135.73281859978013
+          },
+          "resnet_combined": {
+            "coverage90": 0.9639145826196186,
+            "width90": 929.9573364257812,
+            "interval_score90": 995.3401936030417,
+            "crps": 121.35067045914613,
+            "interval_score90_constant_width": 936.0310168305467,
+            "crps_skill_vs_ch_peen": -0.7480038380889937,
+            "interval_skill_vs_ch_peen": -0.4437674153106268,
+            "crps_skill_vs_dressed_cliper": -0.7015295971388766,
+            "interval_skill_vs_dressed_cliper": -0.4093691250436229
+          }
+        }
+      },
+      "measured": {
+        "point": {
+          "n": 7526,
+          "references": {
+            "persistence": {
+              "rmse_day": 586.8778743607046,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -1.797139519922093,
+              "skill_vs_climatology": -3.066952845567932,
+              "skill_vs_cliper": -2.993929360466137
+            },
+            "smart_persistence": {
+              "rmse_day": 209.81358640882186,
+              "skill_vs_persistence": 0.6424919125850925,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.4539685334256067,
+              "skill_vs_cliper": -0.42786204693049323
+            },
+            "climatology": {
+              "rmse_day": 144.30407645376812,
+              "skill_vs_persistence": 0.7541156639940451,
+              "skill_vs_smart_persistence": 0.31222720642794044,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": 0.017955331147095466
+            },
+            "cliper": {
+              "rmse_day": 146.94247729314102,
+              "skill_vs_persistence": 0.7496200083310215,
+              "skill_vs_smart_persistence": 0.2996522303049358,
+              "skill_vs_climatology": -0.018283619591427103,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              142.66899087438526,
+              3.2373324323415353
+            ],
+            "skill_vs_persistence": [
+              0.7569017386627553,
+              0.0055161943800794925
+            ],
+            "skill_vs_smart_persistence": [
+              0.32002024598924367,
+              0.01542956530009256
+            ],
+            "skill_vs_climatology": [
+              0.011330834301875795,
+              0.022434102430770243
+            ],
+            "skill_vs_cliper": [
+              0.029082716566908234,
+              0.022031290692637928
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              149.71384528774908,
+              8.144875669254139
+            ],
+            "skill_vs_persistence": [
+              0.7448977856750268,
+              0.013878314424660306
+            ],
+            "skill_vs_smart_persistence": [
+              0.28644351469198187,
+              0.03881958174712218
+            ],
+            "skill_vs_climatology": [
+              -0.03748867645962961,
+              0.05644245034105863
+            ],
+            "skill_vs_cliper": [
+              -0.018860223712435193,
+              0.05542900745443149
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              145.27584410910364,
+              4.7908600898584615
+            ],
+            "skill_vs_persistence": [
+              0.7524598379733519,
+              0.00816329989450908
+            ],
+            "skill_vs_smart_persistence": [
+              0.3075956300273444,
+              0.022833888747907243
+            ],
+            "skill_vs_climatology": [
+              -0.0067341663466233825,
+              0.033199755735198205
+            ],
+            "skill_vs_cliper": [
+              0.01134207898722539,
+              0.032603643126969985
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              246.47278340662388,
+              21.595008372935077
+            ],
+            "skill_vs_persistence": [
+              0.5800271331150274,
+              0.036796426166958246
+            ],
+            "skill_vs_smart_persistence": [
+              -0.1747227032589375,
+              0.10292473782349439
+            ],
+            "skill_vs_climatology": [
+              -0.7080098460391616,
+              0.14964933010644121
+            ],
+            "skill_vs_cliper": [
+              -0.6773419636510288,
+              0.14696232682843907
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              241.33519808830988,
+              23.92972257717771
+            ],
+            "skill_vs_persistence": [
+              0.58878122922729,
+              0.040774620449347765
+            ],
+            "skill_vs_smart_persistence": [
+              -0.15023627506213125,
+              0.114052302268694
+            ],
+            "skill_vs_climatology": [
+              -0.6724073499450197,
+              0.16582845866342716
+            ],
+            "skill_vs_cliper": [
+              -0.6423787221639204,
+              0.1628509537745128
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 1251,
+            "rmse_day": 132.75634032557065,
+            "skill_vs_persistence": 0.7732341098970762,
+            "skill_vs_smart_persistence": 0.4115581323040902,
+            "skill_vs_climatology": 0.08779984048661049,
+            "skill_vs_cliper": 0.1015082250423397
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.9213393568960936,
+            "width90": 505.47382573603466,
+            "interval_score90": 576.6440287282809,
+            "crps": 66.75798998376784
+          },
+          "dressed_cliper": {
+            "coverage90": 0.9128355035875632,
+            "width90": 520.986665500252,
+            "interval_score90": 595.1820571491951,
+            "crps": 68.7471917606058
+          },
+          "graphsage_epistemic": {
+            "coverage90": 0.3587563114536274,
+            "width90": 221.40724182128906,
+            "interval_score90": 1971.6167182383056,
+            "crps": 146.75361310038016
+          },
+          "graphsage_combined": {
+            "coverage90": 0.9327664097794313,
+            "width90": 734.23876953125,
+            "interval_score90": 865.6914586090486,
+            "crps": 122.54712960425402,
+            "interval_score90_constant_width": 939.7629632372231,
+            "crps_skill_vs_ch_peen": -0.8356923213843208,
+            "interval_skill_vs_ch_peen": -0.5012579953671368,
+            "crps_skill_vs_dressed_cliper": -0.7825765164487373,
+            "interval_skill_vs_dressed_cliper": -0.45449858276229005
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.41336699441934627,
+            "width90": 255.5069122314453,
+            "interval_score90": 1844.1382209411954,
+            "crps": 141.35020708925381
+          },
+          "resnet_combined": {
+            "coverage90": 0.9589423332447515,
+            "width90": 904.6605224609375,
+            "interval_score90": 978.7993726376167,
+            "crps": 122.94154292019147,
+            "interval_score90_constant_width": 948.9406971539161,
+            "crps_skill_vs_ch_peen": -0.8416004279051035,
+            "interval_skill_vs_ch_peen": -0.6974065868612931,
+            "crps_skill_vs_dressed_cliper": -0.7883136717540897,
+            "interval_skill_vs_dressed_cliper": -0.6445377693774457
+          }
+        }
+      }
+    },
+    "uniandes_h1": {
+      "alpha": 0.4413278459989458,
+      "mean_k": 0.5066069216941199,
+      "unmeasured_daytime_share": {
+        "train": 4.0480913249402905e-05,
+        "val": 0.00018786398647379298,
+        "test": 0.0
+      },
+      "reported": {
+        "point": {
+          "n": 5385,
+          "references": {
+            "persistence": {
+              "rmse_day": 293.87888224007196,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -0.08614287570937873,
+              "skill_vs_climatology": -0.13906898305344817,
+              "skill_vs_cliper": -0.26249918504166136
+            },
+            "smart_persistence": {
+              "rmse_day": 270.571108840662,
+              "skill_vs_persistence": 0.0793108141073221,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.048728494683079715,
+              "skill_vs_cliper": -0.16236934686617643
+            },
+            "climatology": {
+              "rmse_day": 257.9991963720097,
+              "skill_vs_persistence": 0.12209004469654905,
+              "skill_vs_smart_persistence": 0.04646435653281766,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.10836060311056817
+            },
+            "cliper": {
+              "rmse_day": 232.77550252864063,
+              "skill_vs_persistence": 0.2079202807825964,
+              "skill_vs_smart_persistence": 0.13968825597813195,
+              "skill_vs_climatology": 0.09776655973377124,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              216.8956638108327,
+              1.8577312449612449
+            ],
+            "skill_vs_persistence": [
+              0.2633996548784696,
+              0.006309049485539579
+            ],
+            "skill_vs_smart_persistence": [
+              0.19993423711511324,
+              0.006852636607024564
+            ],
+            "skill_vs_climatology": [
+              0.15933722326944624,
+              0.007200353752439671
+            ],
+            "skill_vs_cliper": [
+              0.06941665209865718,
+              0.007970531688197953
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              213.94249721192605,
+              0.45782913116858104
+            ],
+            "skill_vs_persistence": [
+              0.27342891732538144,
+              0.0015548355836176846
+            ],
+            "skill_vs_smart_persistence": [
+              0.2108276198889665,
+              0.0016888000740244756
+            ],
+            "skill_vs_climatology": [
+              0.17078335911912376,
+              0.0017744933297144866
+            ],
+            "skill_vs_cliper": [
+              0.08208711130579834,
+              0.0019643000609786475
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              214.41977948924205,
+              0.7681919102506204
+            ],
+            "skill_vs_persistence": [
+              0.2718080168241249,
+              0.0026088600217645808
+            ],
+            "skill_vs_smart_persistence": [
+              0.20906706275009587,
+              0.002833639160498381
+            ],
+            "skill_vs_climatology": [
+              0.1689334676206811,
+              0.002977423951160535
+            ],
+            "skill_vs_cliper": [
+              0.08003934819373326,
+              0.003295900835967088
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              246.79958613706228,
+              3.9326375897645014
+            ],
+            "skill_vs_persistence": [
+              0.16184280897859318,
+              0.013355648310170396
+            ],
+            "skill_vs_smart_persistence": [
+              0.0896272627440086,
+              0.0145063697361366
+            ],
+            "skill_vs_climatology": [
+              0.04343304180167732,
+              0.015242453343695013
+            ],
+            "skill_vs_cliper": [
+              -0.058885092919145045,
+              0.016872845634929357
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              246.72451237607618,
+              3.823322368290701
+            ],
+            "skill_vs_persistence": [
+              0.16209776731791783,
+              0.012984402391972287
+            ],
+            "skill_vs_smart_persistence": [
+              0.08990418827032232,
+              0.01410313730388451
+            ],
+            "skill_vs_climatology": [
+              0.043724019109666425,
+              0.014818760052605424
+            ],
+            "skill_vs_cliper": [
+              -0.05856299154279424,
+              0.016403832456019646
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 886,
+            "rmse_day": 227.16857261935044,
+            "skill_vs_persistence": 0.224550631038831,
+            "skill_vs_smart_persistence": 0.15770630871501512,
+            "skill_vs_climatology": 0.1253196365788931,
+            "skill_vs_cliper": 0.023626693321619374
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.8694760395301138,
+            "width90": 664.0268879191088,
+            "interval_score90": 764.1361874086732,
+            "crps": 132.08574422159896
+          },
+          "dressed_cliper": {
+            "coverage90": 0.8728323699421965,
+            "width90": 626.4547554385435,
+            "interval_score90": 820.5802675802955,
+            "crps": 118.87808798269543
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.15159425694573933,
+            "width90": 108.08409118652344,
+            "interval_score90": 2997.2443717137885,
+            "crps": 176.6464657800904
+          },
+          "resnet_combined": {
+            "coverage90": 0.938280812977811,
+            "width90": 751.5691528320312,
+            "interval_score90": 836.2745811235641,
+            "crps": 129.382387209556,
+            "interval_score90_constant_width": 1004.776636377035,
+            "crps_skill_vs_ch_peen": 0.020466682668703218,
+            "interval_skill_vs_ch_peen": -0.09440515303891761,
+            "crps_skill_vs_dressed_cliper": -0.08836194630241367,
+            "interval_skill_vs_dressed_cliper": -0.019125872462845805
+          }
+        }
+      },
+      "measured": {
+        "point": {
+          "n": 5385,
+          "references": {
+            "persistence": {
+              "rmse_day": 293.87888224007196,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -0.08614287570937873,
+              "skill_vs_climatology": -0.13906898305344817,
+              "skill_vs_cliper": -0.26249918504166136
+            },
+            "smart_persistence": {
+              "rmse_day": 270.571108840662,
+              "skill_vs_persistence": 0.0793108141073221,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.048728494683079715,
+              "skill_vs_cliper": -0.16236934686617643
+            },
+            "climatology": {
+              "rmse_day": 257.9991963720097,
+              "skill_vs_persistence": 0.12209004469654905,
+              "skill_vs_smart_persistence": 0.04646435653281766,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.10836060311056817
+            },
+            "cliper": {
+              "rmse_day": 232.77550252864063,
+              "skill_vs_persistence": 0.2079202807825964,
+              "skill_vs_smart_persistence": 0.13968825597813195,
+              "skill_vs_climatology": 0.09776655973377124,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              216.8956638108327,
+              1.8577312449612449
+            ],
+            "skill_vs_persistence": [
+              0.2633996548784696,
+              0.006309049485539579
+            ],
+            "skill_vs_smart_persistence": [
+              0.19993423711511324,
+              0.006852636607024564
+            ],
+            "skill_vs_climatology": [
+              0.15933722326944624,
+              0.007200353752439671
+            ],
+            "skill_vs_cliper": [
+              0.06941665209865718,
+              0.007970531688197953
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              213.94249721192605,
+              0.45782913116858104
+            ],
+            "skill_vs_persistence": [
+              0.27342891732538144,
+              0.0015548355836176846
+            ],
+            "skill_vs_smart_persistence": [
+              0.2108276198889665,
+              0.0016888000740244756
+            ],
+            "skill_vs_climatology": [
+              0.17078335911912376,
+              0.0017744933297144866
+            ],
+            "skill_vs_cliper": [
+              0.08208711130579834,
+              0.0019643000609786475
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              214.41977948924205,
+              0.7681919102506204
+            ],
+            "skill_vs_persistence": [
+              0.2718080168241249,
+              0.0026088600217645808
+            ],
+            "skill_vs_smart_persistence": [
+              0.20906706275009587,
+              0.002833639160498381
+            ],
+            "skill_vs_climatology": [
+              0.1689334676206811,
+              0.002977423951160535
+            ],
+            "skill_vs_cliper": [
+              0.08003934819373326,
+              0.003295900835967088
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              246.79958613706228,
+              3.9326375897645014
+            ],
+            "skill_vs_persistence": [
+              0.16184280897859318,
+              0.013355648310170396
+            ],
+            "skill_vs_smart_persistence": [
+              0.0896272627440086,
+              0.0145063697361366
+            ],
+            "skill_vs_climatology": [
+              0.04343304180167732,
+              0.015242453343695013
+            ],
+            "skill_vs_cliper": [
+              -0.058885092919145045,
+              0.016872845634929357
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              246.72451237607618,
+              3.823322368290701
+            ],
+            "skill_vs_persistence": [
+              0.16209776731791783,
+              0.012984402391972287
+            ],
+            "skill_vs_smart_persistence": [
+              0.08990418827032232,
+              0.01410313730388451
+            ],
+            "skill_vs_climatology": [
+              0.043724019109666425,
+              0.014818760052605424
+            ],
+            "skill_vs_cliper": [
+              -0.05856299154279424,
+              0.016403832456019646
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 886,
+            "rmse_day": 227.16857261935044,
+            "skill_vs_persistence": 0.224550631038831,
+            "skill_vs_smart_persistence": 0.15770630871501512,
+            "skill_vs_climatology": 0.1253196365788931,
+            "skill_vs_cliper": 0.023626693321619374
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.8694760395301138,
+            "width90": 664.0268879191088,
+            "interval_score90": 764.1361874086732,
+            "crps": 132.08574422159896
+          },
+          "dressed_cliper": {
+            "coverage90": 0.8728323699421965,
+            "width90": 626.4547554385435,
+            "interval_score90": 820.5802675802955,
+            "crps": 118.87808798269543
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.15159425694573933,
+            "width90": 108.08409118652344,
+            "interval_score90": 2997.2443717137885,
+            "crps": 176.6464657800904
+          },
+          "resnet_combined": {
+            "coverage90": 0.938280812977811,
+            "width90": 751.5691528320312,
+            "interval_score90": 836.2745811235641,
+            "crps": 129.382387209556,
+            "interval_score90_constant_width": 1004.776636377035,
+            "crps_skill_vs_ch_peen": 0.020466682668703218,
+            "interval_skill_vs_ch_peen": -0.09440515303891761,
+            "crps_skill_vs_dressed_cliper": -0.08836194630241367,
+            "interval_skill_vs_dressed_cliper": -0.019125872462845805
+          }
+        }
+      }
+    },
+    "uniandes_h3": {
+      "alpha": 0.22966108768369947,
+      "mean_k": 0.5060780240741496,
+      "unmeasured_daytime_share": {
+        "train": 4.013968610765464e-05,
+        "val": 0.00018642803877703205,
+        "test": 0.0
+      },
+      "reported": {
+        "point": {
+          "n": 5413,
+          "references": {
+            "persistence": {
+              "rmse_day": 405.0128725291247,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -0.38815172813776666,
+              "skill_vs_climatology": -0.5797638782387824,
+              "skill_vs_cliper": -0.6309634955365042
+            },
+            "smart_persistence": {
+              "rmse_day": 291.7641237045878,
+              "skill_vs_persistence": 0.2796176529337179,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.13803401041618657,
+              "skill_vs_cliper": -0.17491731089401474
+            },
+            "climatology": {
+              "rmse_day": 256.3755749249425,
+              "skill_vs_persistence": 0.36699400855091,
+              "skill_vs_smart_persistence": 0.12129163904838536,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.03240966450935834
+            },
+            "cliper": {
+              "rmse_day": 248.32736823204988,
+              "skill_vs_persistence": 0.3868654922463174,
+              "skill_vs_smart_persistence": 0.14887627348082655,
+              "skill_vs_climatology": 0.03139225214901553,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              239.08454046404998,
+              8.511949293359674
+            ],
+            "skill_vs_persistence": [
+              0.41028215152323666,
+              0.020995286495231
+            ],
+            "skill_vs_smart_persistence": [
+              0.1813300366879478,
+              0.02914649856566796
+            ],
+            "skill_vs_climatology": [
+              0.06831273577271006,
+              0.0331701695767492
+            ],
+            "skill_vs_cliper": [
+              0.038165717789612606,
+              0.034243471463688654
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              228.08798928690032,
+              1.8179628351843808
+            ],
+            "skill_vs_persistence": [
+              0.4374058730665307,
+              0.004484125697524367
+            ],
+            "skill_vs_smart_persistence": [
+              0.2189842745206523,
+              0.006225043094356242
+            ],
+            "skill_vs_climatology": [
+              0.11116513711278952,
+              0.00708440962804329
+            ],
+            "skill_vs_cliper": [
+              0.08240471328356809,
+              0.007313643012094551
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              231.25525547982784,
+              2.5187531243568126
+            ],
+            "skill_vs_persistence": [
+              0.4295936013018189,
+              0.006212671344022627
+            ],
+            "skill_vs_smart_persistence": [
+              0.20813896560636327,
+              0.008624679470730402
+            ],
+            "skill_vs_climatology": [
+              0.09882263446230162,
+              0.00981531554964256
+            ],
+            "skill_vs_cliper": [
+              0.06966283880130004,
+              0.010132914067671344
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              258.86222144244425,
+              6.684945670472449
+            ],
+            "skill_vs_persistence": [
+              0.3614991919399832,
+              0.016488861096260764
+            ],
+            "skill_vs_smart_persistence": [
+              0.11360757613256049,
+              0.022890498131608216
+            ],
+            "skill_vs_climatology": [
+              -0.008758803222472356,
+              0.026050528951565764
+            ],
+            "skill_vs_cliper": [
+              -0.0413996591716815,
+              0.026893457469455755
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              257.26144039818627,
+              5.461891655508344
+            ],
+            "skill_vs_persistence": [
+              0.3654476243709131,
+              0.013472117391813922
+            ],
+            "skill_vs_smart_persistence": [
+              0.11908894835441027,
+              0.018702533558006357
+            ],
+            "skill_vs_climatology": [
+              -0.002520728151382823,
+              0.02128441631629296
+            ],
+            "skill_vs_cliper": [
+              -0.034959735939123306,
+              0.021973125614019828
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 890,
+            "rmse_day": 238.39845987613592,
+            "skill_vs_persistence": 0.4183891140483351,
+            "skill_vs_smart_persistence": 0.19637179101702174,
+            "skill_vs_climatology": 0.07394048484508298,
+            "skill_vs_cliper": 0.04592647815165696
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.8689374305812662,
+            "width90": 659.2574145331635,
+            "interval_score90": 759.8358641923934,
+            "crps": 131.1883413135812
+          },
+          "dressed_cliper": {
+            "coverage90": 0.8730099962976675,
+            "width90": 656.7237067928583,
+            "interval_score90": 782.5364432728218,
+            "crps": 127.73295967836445
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.26897445390596075,
+            "width90": 151.0810089111328,
+            "interval_score90": 2965.2138972767193,
+            "crps": 177.49100808448188
+          },
+          "resnet_combined": {
+            "coverage90": 0.9459459459459459,
+            "width90": 890.59423828125,
+            "interval_score90": 988.5488421453473,
+            "crps": 136.74315718868453,
+            "interval_score90_constant_width": 1068.1751288615367,
+            "crps_skill_vs_ch_peen": -0.042342298252141086,
+            "interval_skill_vs_ch_peen": -0.3010031359812768,
+            "crps_skill_vs_dressed_cliper": -0.0705393309057274,
+            "interval_skill_vs_dressed_cliper": -0.2632623702621628
+          }
+        }
+      },
+      "measured": {
+        "point": {
+          "n": 5413,
+          "references": {
+            "persistence": {
+              "rmse_day": 405.0128725291247,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -0.38815172813776666,
+              "skill_vs_climatology": -0.5797638782387824,
+              "skill_vs_cliper": -0.6309634955365042
+            },
+            "smart_persistence": {
+              "rmse_day": 291.7641237045878,
+              "skill_vs_persistence": 0.2796176529337179,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.13803401041618657,
+              "skill_vs_cliper": -0.17491731089401474
+            },
+            "climatology": {
+              "rmse_day": 256.3755749249425,
+              "skill_vs_persistence": 0.36699400855091,
+              "skill_vs_smart_persistence": 0.12129163904838536,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.03240966450935834
+            },
+            "cliper": {
+              "rmse_day": 248.32736823204988,
+              "skill_vs_persistence": 0.3868654922463174,
+              "skill_vs_smart_persistence": 0.14887627348082655,
+              "skill_vs_climatology": 0.03139225214901553,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              239.08454046404998,
+              8.511949293359674
+            ],
+            "skill_vs_persistence": [
+              0.41028215152323666,
+              0.020995286495231
+            ],
+            "skill_vs_smart_persistence": [
+              0.1813300366879478,
+              0.02914649856566796
+            ],
+            "skill_vs_climatology": [
+              0.06831273577271006,
+              0.0331701695767492
+            ],
+            "skill_vs_cliper": [
+              0.038165717789612606,
+              0.034243471463688654
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              228.08798928690032,
+              1.8179628351843808
+            ],
+            "skill_vs_persistence": [
+              0.4374058730665307,
+              0.004484125697524367
+            ],
+            "skill_vs_smart_persistence": [
+              0.2189842745206523,
+              0.006225043094356242
+            ],
+            "skill_vs_climatology": [
+              0.11116513711278952,
+              0.00708440962804329
+            ],
+            "skill_vs_cliper": [
+              0.08240471328356809,
+              0.007313643012094551
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              231.25525547982784,
+              2.5187531243568126
+            ],
+            "skill_vs_persistence": [
+              0.4295936013018189,
+              0.006212671344022627
+            ],
+            "skill_vs_smart_persistence": [
+              0.20813896560636327,
+              0.008624679470730402
+            ],
+            "skill_vs_climatology": [
+              0.09882263446230162,
+              0.00981531554964256
+            ],
+            "skill_vs_cliper": [
+              0.06966283880130004,
+              0.010132914067671344
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              258.86222144244425,
+              6.684945670472449
+            ],
+            "skill_vs_persistence": [
+              0.3614991919399832,
+              0.016488861096260764
+            ],
+            "skill_vs_smart_persistence": [
+              0.11360757613256049,
+              0.022890498131608216
+            ],
+            "skill_vs_climatology": [
+              -0.008758803222472356,
+              0.026050528951565764
+            ],
+            "skill_vs_cliper": [
+              -0.0413996591716815,
+              0.026893457469455755
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              257.26144039818627,
+              5.461891655508344
+            ],
+            "skill_vs_persistence": [
+              0.3654476243709131,
+              0.013472117391813922
+            ],
+            "skill_vs_smart_persistence": [
+              0.11908894835441027,
+              0.018702533558006357
+            ],
+            "skill_vs_climatology": [
+              -0.002520728151382823,
+              0.02128441631629296
+            ],
+            "skill_vs_cliper": [
+              -0.034959735939123306,
+              0.021973125614019828
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 890,
+            "rmse_day": 238.39845987613592,
+            "skill_vs_persistence": 0.4183891140483351,
+            "skill_vs_smart_persistence": 0.19637179101702174,
+            "skill_vs_climatology": 0.07394048484508298,
+            "skill_vs_cliper": 0.04592647815165696
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.8689374305812662,
+            "width90": 659.2574145331635,
+            "interval_score90": 759.8358641923934,
+            "crps": 131.1883413135812
+          },
+          "dressed_cliper": {
+            "coverage90": 0.8730099962976675,
+            "width90": 656.7237067928583,
+            "interval_score90": 782.5364432728218,
+            "crps": 127.73295967836445
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.26897445390596075,
+            "width90": 151.0810089111328,
+            "interval_score90": 2965.2138972767193,
+            "crps": 177.49100808448188
+          },
+          "resnet_combined": {
+            "coverage90": 0.9459459459459459,
+            "width90": 890.59423828125,
+            "interval_score90": 988.5488421453473,
+            "crps": 136.74315718868453,
+            "interval_score90_constant_width": 1068.1751288615367,
+            "crps_skill_vs_ch_peen": -0.042342298252141086,
+            "interval_skill_vs_ch_peen": -0.3010031359812768,
+            "crps_skill_vs_dressed_cliper": -0.0705393309057274,
+            "interval_skill_vs_dressed_cliper": -0.2632623702621628
+          }
+        }
+      }
+    },
+    "uniandes_h6": {
+      "alpha": 0.14491798799928807,
+      "mean_k": 0.5090800588111294,
+      "unmeasured_daytime_share": {
+        "train": 3.961808169248445e-05,
+        "val": 0.000182882223847842,
+        "test": 0.0
+      },
+      "reported": {
+        "point": {
+          "n": 5465,
+          "references": {
+            "persistence": {
+              "rmse_day": 470.92567245567665,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -0.6583033000444818,
+              "skill_vs_climatology": -0.8326183793965396,
+              "skill_vs_cliper": -0.8369518587247748
+            },
+            "smart_persistence": {
+              "rmse_day": 283.98042290758553,
+              "skill_vs_persistence": 0.3969740035051632,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.10511652443035113,
+              "skill_vs_cliper": -0.10772972512055001
+            },
+            "climatology": {
+              "rmse_day": 256.9687599721373,
+              "skill_vs_persistence": 0.4543326579921736,
+              "skill_vs_smart_persistence": 0.09511804602192064,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.0023646381466839728
+            },
+            "cliper": {
+              "rmse_day": 256.36255529450654,
+              "skill_vs_persistence": 0.4556199198958828,
+              "skill_vs_smart_persistence": 0.09725271668486302,
+              "skill_vs_climatology": 0.0023590598238343308,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              240.94633745796486,
+              6.407443837061496
+            ],
+            "skill_vs_persistence": [
+              0.4883559093274053,
+              0.013606061873096504
+            ],
+            "skill_vs_smart_persistence": [
+              0.15153891598937816,
+              0.022562977304765267
+            ],
+            "skill_vs_climatology": [
+              0.06235163572377341,
+              0.024934719059843048
+            ],
+            "skill_vs_cliper": [
+              0.06013443663342991,
+              0.02499368064770885
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              236.7122646031407,
+              8.582845507025487
+            ],
+            "skill_vs_persistence": [
+              0.49734686714192683,
+              0.018225478051068212
+            ],
+            "skill_vs_smart_persistence": [
+              0.1664486510037599,
+              0.030223370396974737
+            ],
+            "skill_vs_climatology": [
+              0.07882863026304443,
+              0.03340034604967591
+            ],
+            "skill_vs_cliper": [
+              0.07665039330253128,
+              0.03347932578205739
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              232.7951078500749,
+              0.6454773467808326
+            ],
+            "skill_vs_persistence": [
+              0.5056648607918365,
+              0.0013706565272072443
+            ],
+            "skill_vs_smart_persistence": [
+              0.1802424073231543,
+              0.002272964242295277
+            ],
+            "skill_vs_climatology": [
+              0.09407233830557278,
+              0.002511890343599801
+            ],
+            "skill_vs_cliper": [
+              0.09193014719859383,
+              0.002517830055326561
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              284.45370267625935,
+              5.537102314158922
+            ],
+            "skill_vs_persistence": [
+              0.3959690046351591,
+              0.011757911360587538
+            ],
+            "skill_vs_smart_persistence": [
+              -0.0016665929426687247,
+              0.01949818321089279
+            ],
+            "skill_vs_climatology": [
+              -0.10695830383079337,
+              0.02154776446272816
+            ],
+            "skill_vs_cliper": [
+              -0.10957585966282031,
+              0.02159871712855234
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              274.468458870057,
+              6.154202049985998
+            ],
+            "skill_vs_persistence": [
+              0.41717244371320633,
+              0.01306830867362666
+            ],
+            "skill_vs_smart_persistence": [
+              0.03349514005274915,
+              0.021671219399475097
+            ],
+            "skill_vs_climatology": [
+              -0.0681004916699491,
+              0.02394922266291556
+            ],
+            "skill_vs_cliper": [
+              -0.07062616283704386,
+              0.02400585390840757
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 899,
+            "rmse_day": 238.68991327871203,
+            "skill_vs_persistence": 0.49203580541362113,
+            "skill_vs_smart_persistence": 0.17166056199466717,
+            "skill_vs_climatology": 0.07348951026562989,
+            "skill_vs_cliper": 0.07226260762371894
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.8742909423604758,
+            "width90": 661.4314735800388,
+            "interval_score90": 756.9715276277763,
+            "crps": 131.52366737190468
+          },
+          "dressed_cliper": {
+            "coverage90": 0.8733760292772187,
+            "width90": 665.9390214396961,
+            "interval_score90": 767.389495715593,
+            "crps": 131.81686991538842
+          },
+          "graphsage_epistemic": {
+            "coverage90": 0.2109789569990851,
+            "width90": 156.8647918701172,
+            "interval_score90": 3097.0512244381707,
+            "crps": 192.00817561071267
+          },
+          "graphsage_combined": {
+            "coverage90": 0.9465690759377859,
+            "width90": 947.9178466796875,
+            "interval_score90": 1066.7024970689722,
+            "crps": 148.2222110871151,
+            "interval_score90_constant_width": 1122.5607139302665,
+            "crps_skill_vs_ch_peen": -0.1269622726379167,
+            "interval_skill_vs_ch_peen": -0.4091712278952442,
+            "crps_skill_vs_dressed_cliper": -0.12445555096443317,
+            "interval_skill_vs_dressed_cliper": -0.3900405244331224
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.30850869167429096,
+            "width90": 252.6494903564453,
+            "interval_score90": 2642.5291622054374,
+            "crps": 187.60968640821747
+          },
+          "resnet_combined": {
+            "coverage90": 0.94967978042086,
+            "width90": 929.8113403320312,
+            "interval_score90": 1048.414079349947,
+            "crps": 151.65164271818125,
+            "interval_score90_constant_width": 1070.3094108144244,
+            "crps_skill_vs_ch_peen": -0.1530369077176157,
+            "interval_skill_vs_ch_peen": -0.38501124690317434,
+            "crps_skill_vs_dressed_cliper": -0.15047218778237204,
+            "interval_skill_vs_dressed_cliper": -0.3662085358261229
+          }
+        }
+      },
+      "measured": {
+        "point": {
+          "n": 5465,
+          "references": {
+            "persistence": {
+              "rmse_day": 470.92567245567665,
+              "skill_vs_persistence": 0.0,
+              "skill_vs_smart_persistence": -0.6583033000444818,
+              "skill_vs_climatology": -0.8326183793965396,
+              "skill_vs_cliper": -0.8369518587247748
+            },
+            "smart_persistence": {
+              "rmse_day": 283.98042290758553,
+              "skill_vs_persistence": 0.3969740035051632,
+              "skill_vs_smart_persistence": 0.0,
+              "skill_vs_climatology": -0.10511652443035113,
+              "skill_vs_cliper": -0.10772972512055001
+            },
+            "climatology": {
+              "rmse_day": 256.9687599721373,
+              "skill_vs_persistence": 0.4543326579921736,
+              "skill_vs_smart_persistence": 0.09511804602192064,
+              "skill_vs_climatology": 0.0,
+              "skill_vs_cliper": -0.0023646381466839728
+            },
+            "cliper": {
+              "rmse_day": 256.36255529450654,
+              "skill_vs_persistence": 0.4556199198958828,
+              "skill_vs_smart_persistence": 0.09725271668486302,
+              "skill_vs_climatology": 0.0023590598238343308,
+              "skill_vs_cliper": 0.0
+            }
+          },
+          "surface": {
+            "rmse_day": [
+              240.94633745796486,
+              6.407443837061496
+            ],
+            "skill_vs_persistence": [
+              0.4883559093274053,
+              0.013606061873096504
+            ],
+            "skill_vs_smart_persistence": [
+              0.15153891598937816,
+              0.022562977304765267
+            ],
+            "skill_vs_climatology": [
+              0.06235163572377341,
+              0.024934719059843048
+            ],
+            "skill_vs_cliper": [
+              0.06013443663342991,
+              0.02499368064770885
+            ]
+          },
+          "fusion_resnet": {
+            "rmse_day": [
+              236.7122646031407,
+              8.582845507025487
+            ],
+            "skill_vs_persistence": [
+              0.49734686714192683,
+              0.018225478051068212
+            ],
+            "skill_vs_smart_persistence": [
+              0.1664486510037599,
+              0.030223370396974737
+            ],
+            "skill_vs_climatology": [
+              0.07882863026304443,
+              0.03340034604967591
+            ],
+            "skill_vs_cliper": [
+              0.07665039330253128,
+              0.03347932578205739
+            ]
+          },
+          "fusion_graphsage": {
+            "rmse_day": [
+              232.7951078500749,
+              0.6454773467808326
+            ],
+            "skill_vs_persistence": [
+              0.5056648607918365,
+              0.0013706565272072443
+            ],
+            "skill_vs_smart_persistence": [
+              0.1802424073231543,
+              0.002272964242295277
+            ],
+            "skill_vs_climatology": [
+              0.09407233830557278,
+              0.002511890343599801
+            ],
+            "skill_vs_cliper": [
+              0.09193014719859383,
+              0.002517830055326561
+            ]
+          },
+          "resnet": {
+            "rmse_day": [
+              284.45370267625935,
+              5.537102314158922
+            ],
+            "skill_vs_persistence": [
+              0.3959690046351591,
+              0.011757911360587538
+            ],
+            "skill_vs_smart_persistence": [
+              -0.0016665929426687247,
+              0.01949818321089279
+            ],
+            "skill_vs_climatology": [
+              -0.10695830383079337,
+              0.02154776446272816
+            ],
+            "skill_vs_cliper": [
+              -0.10957585966282031,
+              0.02159871712855234
+            ]
+          },
+          "graphsage": {
+            "rmse_day": [
+              274.468458870057,
+              6.154202049985998
+            ],
+            "skill_vs_persistence": [
+              0.41717244371320633,
+              0.01306830867362666
+            ],
+            "skill_vs_smart_persistence": [
+              0.03349514005274915,
+              0.021671219399475097
+            ],
+            "skill_vs_climatology": [
+              -0.0681004916699491,
+              0.02394922266291556
+            ],
+            "skill_vs_cliper": [
+              -0.07062616283704386,
+              0.02400585390840757
+            ]
+          },
+          "sarima_on_the_hour": {
+            "n": 899,
+            "rmse_day": 238.68991327871203,
+            "skill_vs_persistence": 0.49203580541362113,
+            "skill_vs_smart_persistence": 0.17166056199466717,
+            "skill_vs_climatology": 0.07348951026562989,
+            "skill_vs_cliper": 0.07226260762371894
+          }
+        },
+        "bands": {
+          "ch_peen": {
+            "coverage90": 0.8742909423604758,
+            "width90": 661.4314735800388,
+            "interval_score90": 756.9715276277763,
+            "crps": 131.52366737190468
+          },
+          "dressed_cliper": {
+            "coverage90": 0.8733760292772187,
+            "width90": 665.9390214396961,
+            "interval_score90": 767.389495715593,
+            "crps": 131.81686991538842
+          },
+          "graphsage_epistemic": {
+            "coverage90": 0.2109789569990851,
+            "width90": 156.8647918701172,
+            "interval_score90": 3097.0512244381707,
+            "crps": 192.00817561071267
+          },
+          "graphsage_combined": {
+            "coverage90": 0.9465690759377859,
+            "width90": 947.9178466796875,
+            "interval_score90": 1066.7024970689722,
+            "crps": 148.2222110871151,
+            "interval_score90_constant_width": 1122.5607139302665,
+            "crps_skill_vs_ch_peen": -0.1269622726379167,
+            "interval_skill_vs_ch_peen": -0.4091712278952442,
+            "crps_skill_vs_dressed_cliper": -0.12445555096443317,
+            "interval_skill_vs_dressed_cliper": -0.3900405244331224
+          },
+          "resnet_epistemic": {
+            "coverage90": 0.30850869167429096,
+            "width90": 252.6494903564453,
+            "interval_score90": 2642.5291622054374,
+            "crps": 187.60968640821747
+          },
+          "resnet_combined": {
+            "coverage90": 0.94967978042086,
+            "width90": 929.8113403320312,
+            "interval_score90": 1048.414079349947,
+            "crps": 151.65164271818125,
+            "interval_score90_constant_width": 1070.3094108144244,
+            "crps_skill_vs_ch_peen": -0.1530369077176157,
+            "interval_skill_vs_ch_peen": -0.38501124690317434,
+            "crps_skill_vs_dressed_cliper": -0.15047218778237204,
+            "interval_skill_vs_dressed_cliper": -0.3662085358261229
+          }
+        }
+      }
+    }
+  }
+}
