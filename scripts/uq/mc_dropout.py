@@ -236,7 +236,7 @@ def main() -> None:
         "mc_dropout": {"n_passes": args.n_passes, "tuned_dropout": dropout,
                        "dropout_modules": n_do, "mc_seed": args.mc_seed,
                        "scope": "head only (last-layer MC Dropout)" if args.arch != "mlp" else "all layers",
-                       "source_ckpt": ckpt},
+                       "source_ckpt": paths.rel(ckpt)},
         "baselines": {"persistence_test": baseline_test},
         "final_test": et,
     }
