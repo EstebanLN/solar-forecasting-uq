@@ -1,0 +1,186 @@
+{
+  "provenance": {
+    "git_commit": "0d697ca5783f41d96b7d66a9e859cdb52f892b96",
+    "uncommitted_code": true,
+    "command": [
+      "scripts/analysis/measured_data_pilot.py",
+      "compare"
+    ]
+  },
+  "cells": {
+    "surface_only_h1": {
+      "per_seed": {
+        "1": {
+          "all": 123.36821437300901,
+          "skill_vs_cliper_all": 0.029778324651018262,
+          "measured": 122.57071756219332,
+          "skill_vs_cliper_measured": 0.036050188889367396,
+          "diff": -0.7974968108156872
+        },
+        "7": {
+          "all": 119.56783304433789,
+          "skill_vs_cliper_all": 0.05966618805576729,
+          "measured": 121.95344595206556,
+          "skill_vs_cliper_measured": 0.040904683207593884,
+          "diff": 2.385612907727676
+        },
+        "42": {
+          "all": 121.26761238009503,
+          "skill_vs_cliper_all": 0.0462983788251371,
+          "measured": 119.62633772626022,
+          "skill_vs_cliper_measured": 0.05920608161101626,
+          "diff": -1.641274653834813
+        }
+      },
+      "mean_diff": -0.017719518974274706,
+      "mean_diff_pct": -0.014595832714143825,
+      "complete": true,
+      "affected": false
+    },
+    "fusion_resnet_h1": {
+      "per_seed": {
+        "1": {
+          "all": 122.42059751452449,
+          "skill_vs_cliper_all": 0.03723079869954382,
+          "measured": 120.29016547714883,
+          "skill_vs_cliper_measured": 0.05398544940941086,
+          "diff": -2.1304320373756553
+        },
+        "7": {
+          "all": 120.23409245160357,
+          "skill_vs_cliper_all": 0.05442643224330279,
+          "measured": 119.33801206782928,
+          "skill_vs_cliper_measured": 0.06147360088079479,
+          "diff": -0.8960803837742901
+        },
+        "42": {
+          "all": 121.33937418015836,
+          "skill_vs_cliper_all": 0.0457340125964667,
+          "measured": 120.48668026863913,
+          "skill_vs_cliper_measured": 0.05243997101208153,
+          "diff": -0.8526939115192249
+        }
+      },
+      "mean_diff": -1.29306877755639,
+      "mean_diff_pct": -1.0657334046827056,
+      "complete": true,
+      "affected": true
+    },
+    "surface_only_h3": {
+      "per_seed": {
+        "1": {
+          "all": 145.33658448023849,
+          "skill_vs_cliper_all": -0.018212662124522216,
+          "measured": 140.78016433433973,
+          "skill_vs_cliper_measured": 0.013709133086952652,
+          "diff": -4.556420145898755
+        },
+        "7": {
+          "all": 137.89068553979533,
+          "skill_vs_cliper_all": 0.03395251438056934,
+          "measured": 130.87274390175915,
+          "skill_vs_cliper_measured": 0.08311946751528376,
+          "diff": -7.017941638036177
+        },
+        "42": {
+          "all": 153.73145296514812,
+          "skill_vs_cliper_all": -0.07702621838617585,
+          "measured": 132.81538397729634,
+          "skill_vs_cliper_measured": 0.06950953764156054,
+          "diff": -20.916068987851787
+        }
+      },
+      "mean_diff": -10.830143590595574,
+      "mean_diff_pct": -7.435583514575708,
+      "complete": true,
+      "affected": true
+    },
+    "fusion_resnet_h3": {
+      "per_seed": {
+        "1": {
+          "all": 134.4963162266226,
+          "skill_vs_cliper_all": 0.057733104979692196,
+          "measured": 139.66153477673555,
+          "skill_vs_cliper_measured": 0.021546132861322564,
+          "diff": 5.1652185501129395
+        },
+        "7": {
+          "all": 135.04768307780918,
+          "skill_vs_cliper_all": 0.05387028742854605,
+          "measured": 133.38739801868263,
+          "skill_vs_cliper_measured": 0.06550206807059544,
+          "diff": -1.6602850591265508
+        },
+        "42": {
+          "all": 134.30736656949898,
+          "skill_vs_cliper_all": 0.059056866192847224,
+          "measured": 137.11142465746565,
+          "skill_vs_cliper_measured": 0.03941193328960735,
+          "diff": 2.8040580879666663
+        }
+      },
+      "mean_diff": 2.102997192984352,
+      "mean_diff_pct": 1.5622063244234554,
+      "complete": true,
+      "affected": false
+    },
+    "surface_only_h6": {
+      "per_seed": {
+        "1": {
+          "all": 146.0424388213918,
+          "skill_vs_cliper_all": 0.006125107513694883,
+          "measured": 144.761249873802,
+          "skill_vs_cliper_measured": 0.014844090419052547,
+          "diff": -1.2811889475898113
+        },
+        "7": {
+          "all": 143.97805446835304,
+          "skill_vs_cliper_all": 0.02017403598602807,
+          "measured": 146.80056874555933,
+          "skill_vs_cliper_measured": 0.0009657421747323314,
+          "diff": 2.822514277206295
+        },
+        "42": {
+          "all": 140.91038816493926,
+          "skill_vs_cliper_all": 0.041050683500919005,
+          "measured": 145.68212964545629,
+          "skill_vs_cliper_measured": 0.00857714985415936,
+          "diff": 4.771741480517022
+        }
+      },
+      "mean_diff": 2.1043556033778352,
+      "mean_diff_pct": 1.4649836161248462,
+      "complete": true,
+      "affected": false
+    },
+    "fusion_resnet_h6": {
+      "per_seed": {
+        "1": {
+          "all": 141.01191307930495,
+          "skill_vs_cliper_all": 0.04035976746196346,
+          "measured": 147.2021724811727,
+          "skill_vs_cliper_measured": -0.0017673255059778015,
+          "diff": 6.190259401867763
+        },
+        "7": {
+          "all": 149.30838695498505,
+          "skill_vs_cliper_all": -0.016100924017527163,
+          "measured": 145.36501895837023,
+          "skill_vs_cliper_measured": 0.010735209885047836,
+          "diff": -3.9433679966148247
+        },
+        "42": {
+          "all": 150.92750696961826,
+          "skill_vs_cliper_all": -0.02711965763669144,
+          "measured": 143.68566854581573,
+          "skill_vs_cliper_measured": 0.0221638344971421,
+          "diff": -7.241838423802534
+        }
+      },
+      "mean_diff": -1.6649823395165317,
+      "mean_diff_pct": -1.1320049503396974,
+      "complete": true,
+      "affected": false
+    }
+  }
+}

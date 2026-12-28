@@ -3,25 +3,13 @@
 scripts/analysis/discussion_figures.py — Supplementary figures backing Discussion-section
 claims with simple analyses of the same dataset (no new model training).
 
+GHI that was not measured (solar_uq.clearsky.not_measured) is left out of figures 4 to 6.
+
 Figures produced (results/figures/):
-  fig4_diurnal_profile.pdf/.png — Mean +/- std GHI by local hour of day, both
-                                  sites. Backs the Discussion claim that the
-                                  Uniandes clear-sky/cloud cycle is highly
-                                  regular relative to El Paso.
-  fig5_acf_ghi.pdf/.png         — Autocorrelation of the raw 10-min GHI series
-                                  up to lag 6h, both sites, with 1h/3h/6h
-                                  horizons marked. Backs the claim that much of
-                                  the predictable structure at Uniandes is
-                                  already encoded in the recent history itself.
-  fig6_delta_hist.pdf/.png      — Histogram of 1-hour GHI deltas during
-                                  daytime, both sites. Backs the claim that
-                                  El Paso's 1h persistence error is low because
-                                  irradiance rarely changes much in an hour.
-  fig7_patch_snapshot.pdf/.png  — Example 16x16 satellite patch (single ABI
-                                  channel) at both sites, same relative scale.
-                                  Illustrates the field-of-view-vs-cloud-scale
-                                  argument used to explain reduced skill at
-                                  longer horizons at Uniandes.
+  fig4_diurnal_profile.pdf/.png — mean +/- std GHI by local hour of day, both sites
+  fig5_acf_csi.pdf/.png         — autocorrelation of the clear-sky index up to lag 6 h
+  fig6_delta_hist.pdf/.png      — histogram of 1-hour daytime GHI changes, both sites
+  fig7_patch_snapshot.pdf/.png  — example 16x16 satellite patch (single ABI channel) at both sites
 
 Usage (from project root):
     .venv/bin/python scripts/analysis/discussion_figures.py
@@ -35,6 +23,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from solar_uq import paths, plot_style
+from solar_uq.baselines.reference import CLEAR_MIN, K_MAX
+from solar_uq.clearsky import clear_sky_ghi, not_measured
 
 FIGURES_DIR = paths.FIGURES
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -51,13 +41,11 @@ plot_style.apply()
 
 
 def _load_ground(site: str) -> pd.DataFrame:
-    df = pd.read_parquet(GROUND_FILES[site])
-    idx = pd.to_datetime(df.index)
-    if idx.tz is None:
-        idx = idx.tz_localize("UTC")
-    df = df.copy()
-    df.index = idx.tz_convert(TZ)
-    return df.dropna(subset=["ghi"])
+    """Measured GHI and clear-sky GHI on the regular 10-minute grid, NaN where not measured."""
+    ghi = pd.read_parquet(GROUND_FILES[site])["ghi"]
+    clear = clear_sky_ghi(site, ghi.index)
+    df = pd.DataFrame({"ghi": ghi.mask(not_measured(ghi, clear)), "clear": clear})
+    return df.tz_convert(TZ)
 
 
 # ── Figure 4: diurnal profile ────────────────────────────────────────────────
@@ -89,32 +77,27 @@ def fig_diurnal_profile() -> None:
 # ── Figure 5: autocorrelation ────────────────────────────────────────────────
 
 def fig_acf() -> None:
-    max_lag_steps = 36  # 6h at 10-min cadence
+    lags = np.arange(37)  # 6 h at 10-min cadence
     fig, ax = plt.subplots(figsize=(plot_style.FULL_WIDTH_IN, 3.3))
     for site in ("elpaso", "uniandes"):
         df = _load_ground(site)
-        x = df["ghi"].to_numpy()
-        x = x - x.mean()
-        denom = np.dot(x, x)
-        acf = np.array([np.dot(x[:len(x) - lag], x[lag:]) / denom if lag > 0 else 1.0
-                         for lag in range(max_lag_steps + 1)])
-        lags_hours = np.arange(max_lag_steps + 1) / 6.0
-        ax.plot(lags_hours, acf, color=SITE_COLORS[site], linewidth=1.4,
+        k = (df["ghi"] / df["clear"].where(df["clear"] >= CLEAR_MIN)).clip(0.0, K_MAX)
+        ax.plot(lags / 6.0, [k.corr(k.shift(lag)) for lag in lags], color=SITE_COLORS[site], linewidth=1.4,
                 label=SITE_LABELS[site])
     for h, ls in zip((1, 3, 6), (":", "--", "-.")):
         ax.axvline(h, color="black", linewidth=0.7, linestyle=ls, alpha=0.5)
         ax.text(h, 1.02, f"{h}h", ha="center", va="bottom", fontsize=7,
                 transform=ax.get_xaxis_transform())
     ax.set_xlabel("Lag (hours)")
-    ax.set_ylabel("Autocorrelation")
+    ax.set_ylabel("Autocorrelation of the clear-sky index")
     ax.set_xlim(0, 6)
     ax.legend(loc="upper right", framealpha=0.9)
     ax.grid(axis="both", linestyle=":", linewidth=0.5, alpha=0.6)
     ax.set_axisbelow(True)
     for ext in ("pdf", "png"):
-        fig.savefig(FIGURES_DIR / f"fig5_acf_ghi.{ext}")
+        fig.savefig(FIGURES_DIR / f"fig5_acf_csi.{ext}")
     plt.close(fig)
-    print(f"[fig5] saved -> {FIGURES_DIR}/fig5_acf_ghi.{{pdf,png}}")
+    print(f"[fig5] saved -> {FIGURES_DIR}/fig5_acf_csi.{{pdf,png}}")
 
 
 # ── Figure 6: 1-hour delta histogram ─────────────────────────────────────────
@@ -123,8 +106,8 @@ def fig_delta_hist() -> None:
     fig, ax = plt.subplots(figsize=(plot_style.FULL_WIDTH_IN, 3.3))
     for site in ("elpaso", "uniandes"):
         df = _load_ground(site)
-        day = df[df["ghi"] >= 20.0]
-        delta_1h = day["ghi"].diff(6).dropna()  # 6 steps of 10 min = 1h
+        ghi = df["ghi"]
+        delta_1h = ghi.diff(6)[(ghi >= 20.0) & (ghi.shift(6) >= 20.0)].dropna()  # 6 steps of 10 min = 1 h
         ax.hist(delta_1h, bins=80, range=(-600, 600), histtype="step",
                 density=True, color=SITE_COLORS[site], linewidth=1.4,
                 label=SITE_LABELS[site])
@@ -179,7 +162,7 @@ if __name__ == "__main__":
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     print("Generating Fig 4: diurnal GHI profile ...")
     fig_diurnal_profile()
-    print("Generating Fig 5: autocorrelation of GHI ...")
+    print("Generating Fig 5: autocorrelation of the clear-sky index ...")
     fig_acf()
     print("Generating Fig 6: 1-hour GHI delta histogram ...")
     fig_delta_hist()

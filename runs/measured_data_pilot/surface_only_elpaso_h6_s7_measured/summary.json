@@ -1,0 +1,62 @@
+{
+  "provenance": {
+    "git_commit": "0d697ca5783f41d96b7d66a9e859cdb52f892b96",
+    "uncommitted_code": true,
+    "command": [
+      "scripts/analysis/measured_data_pilot.py",
+      "train",
+      "--model",
+      "surface_only",
+      "--hours_ahead",
+      "6",
+      "--seed",
+      "7",
+      "--arm",
+      "measured"
+    ]
+  },
+  "model": "surface_only",
+  "site": "elpaso",
+  "horizon_hours": 6,
+  "seed": 7,
+  "arm": "measured",
+  "hyperparameters_from": "elpaso_H36_L24_P16_seed7_20261112_010937",
+  "best_params": {
+    "emb_dim": 128,
+    "hidden_t": 128,
+    "n_lstm_layers": 2,
+    "dropout": 0.2,
+    "lr": 8.386212293783029e-05,
+    "weight_decay": 1e-05,
+    "batch_size": 128
+  },
+  "rows": {
+    "train_all": 67739,
+    "val_all": 16974,
+    "test_all": 17429,
+    "train": 55047,
+    "val": 15840,
+    "test": 17429
+  },
+  "target_norm": {
+    "mean": 235.01527987174595,
+    "std": 330.8301984147613
+  },
+  "draws_val_rmse_day": [
+    159.03437827326363,
+    162.47069529845092,
+    160.96697864804813
+  ],
+  "kept_draw": 1,
+  "epochs_cap": null,
+  "final_test_every_row": {
+    "n": 17429,
+    "rmse": 104.13453549734345,
+    "mae": 49.867036715977875,
+    "n_day": 8757,
+    "rmse_day": 146.64053365361735,
+    "mae_day": 95.08571779264784,
+    "day_threshold": 20.0
+  },
+  "train_seconds_total": 164.59900450706482
+}
