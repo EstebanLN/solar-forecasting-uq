@@ -67,10 +67,12 @@ def audit() -> list[tuple[str, str]]:
                  if not any(part.startswith("_") for part in f.relative_to(paths.RUNS).parts)]
     for f in summaries:
         name, family = paths.rel(f.parent), f.relative_to(paths.RUNS).parts[0]
+        if not paths.REHEARSAL and (d := known_defect(family, f.parent.name)):
+            found.append(("KNOWN", f"{name}: {d.tag}, {d.reason}"))
         try:
             text = f.read_text(encoding="utf-8")
             s = json.loads(text)
-            code = s["provenance"]
+            code, rehearsal = s["provenance"], s["provenance"]["rehearsal"]
         except (ValueError, KeyError) as e:
             found.append(("UNREADABLE", f"{name}: {type(e).__name__} {e}"))
             continue
@@ -78,12 +80,10 @@ def audit() -> list[tuple[str, str]]:
             found.append(("NESTED", name))
         if re.search(r'"(/(home|srv|root|mnt)/|[A-Z]:\\\\)', text):
             found.append(("FOREIGN", f"{name}: holds an absolute path"))
-        if code["rehearsal"] != paths.REHEARSAL:
+        if rehearsal != paths.REHEARSAL:
             found.append(("REHEARSAL", name))
         if s.get("seed", REPORT_SEEDS[0]) not in REPORT_SEEDS:
             found.append(("SEED", f"{name}: seed {s['seed']}"))
-        if not paths.REHEARSAL and (d := known_defect(family, f.parent.name, s.get("site"))):
-            found.append(("KNOWN", f"{name}: {d.tag}, {d.reason}"))
         if (p := protocol_of(s)) is not None:
             protocols[family, s.get("arm")][json.dumps(p, sort_keys=True)].append(name)
         commits[family].add((code["git_commit"] or "unknown")[:7] + ("+uncommitted" if code["uncommitted_code"] else ""))
@@ -92,6 +92,9 @@ def audit() -> list[tuple[str, str]]:
         for i, left in enumerate(s.get("diagnostics", {}).get("chain_left_solution", [])):
             if left:
                 found.append(("SGLD_LEFT", f"{name}: chain {i}"))
+
+    if any(tag == "UNREADABLE" for tag, _ in found):          # the checks below need summaries of the current format
+        return sorted(set(found), key=lambda x: (x[0] not in ERRORS, x))
 
     for (family, _), kinds in protocols.items():
         if len(kinds) > 1:

@@ -36,6 +36,8 @@ DEFECTS = (
     Defect("SAT_PLACE", r"(?!surface_only|sarima|ground_baselines)", None, 20261229,
            "the satellite patches were cut about 550 km east of the stations; to run the code as it was "
            "then, check out df75694"),
+    Defect("OLD_SAMPLES", r".*", None, 20261229,
+           "the samples came before manifest_v3: some GHI values were not measured"),
 )
 
 
@@ -44,8 +46,8 @@ def run_date(run_name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def known_defect(family: str, run_name: str, site: str | None) -> Defect | None:
-    date = run_date(run_name)
+def known_defect(family: str, run_name: str) -> Defect | None:
+    date, site = run_date(run_name), run_name.split("_")[0]
     if date is None:
         return None
     for d in DEFECTS:

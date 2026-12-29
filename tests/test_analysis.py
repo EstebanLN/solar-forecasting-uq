@@ -106,6 +106,15 @@ def test_the_audit_sees_other_samples_and_old_runs(grid):
     assert {"SAMPLES", "KNOWN"} <= {t for t, _ in load("analysis/audit_runs.py").audit()}
 
 
+def test_the_audit_lists_runs_of_the_old_format(grid):
+    for family, name in (("surface_only", "uniandes_H6_L24_P1_seed42_20260820_000000"), ("resnet_lstm", "elpaso_H6_seed1_20261228_235959")):
+        (paths.RUNS / family / name).mkdir(parents=True)
+        (paths.RUNS / family / name / "summary.json").write_text(json.dumps({"site": name.split("_")[0], "provenance": {}}))
+    found = load("analysis/audit_runs.py").audit()
+    for name in ("surface_only/uniandes_H6_L24_P1_seed42", "resnet_lstm/elpaso_H6_seed1"):
+        assert {"KNOWN", "UNREADABLE"} <= {tag for tag, text in found if name in text}
+
+
 def test_results_table(grid, monkeypatch):
     monkeypatch.setattr("sys.argv", ["x", "--skip_audit"])
     load("analysis/results_table.py").main()

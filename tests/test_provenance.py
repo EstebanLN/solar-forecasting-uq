@@ -34,9 +34,10 @@ def test_provenance_fields():
 def test_known_defects_match_by_family_site_and_date():
     def tag(*a):
         return getattr(known_defect(*a), "tag", None)
-    assert tag("graphsage_sgld_multichain", "uniandes_H36_L24_P16_seed42_20261006_194058", "uniandes") == "SGLD_SCALE"
-    assert tag("resnet_sgld_multichain", "uniandes_H36_L24_P16_seed42_20261029_212248", "uniandes") == "SAT_PLACE"
-    assert tag("mlp_sgld", "uniandes_H36_seed42_dense_20270105_120000", "uniandes") is None
-    assert tag("mlp_optuna", "elpaso_H6_L24_P16_seed1_20260716_000000", "elpaso") == "ELPASO_UTC"
-    assert tag("mlp_optuna", "uniandes_H6_L24_P16_seed1_20261201_000000", "uniandes") == "SAT_PLACE"
-    assert tag("surface_only", "uniandes_H6_L24_P16_seed1_20261201_000000", "uniandes") is None
+    assert tag("graphsage_sgld_multichain", "uniandes_H36_L24_P16_seed42_20261006_194058") == "SGLD_SCALE"
+    assert tag("resnet_sgld_multichain", "uniandes_H36_L24_P16_seed42_20261029_212248") == "SAT_PLACE"
+    assert tag("mlp_sgld", "uniandes_H36_seed42_dense_20270105_120000") is None
+    assert tag("mlp_optuna", "elpaso_H6_L24_P16_seed1_20260716_000000") == "ELPASO_UTC"
+    assert tag("mlp_optuna", "uniandes_H6_L24_P16_seed1_20261201_000000") == "SAT_PLACE"
+    assert tag("surface_only", "uniandes_H6_L24_P16_seed1_20261201_000000") == "OLD_SAMPLES"
+    assert tag("surface_only", "uniandes_H6_L24_P16_seed1_20261229_130000") is None

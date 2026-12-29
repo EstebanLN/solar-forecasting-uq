@@ -1,4 +1,7 @@
-# Results Summary
+# Results Summary (obsolete)
+
+> **Obsolete: do not use or cite.** Made with satellite images that did not contain the stations, or with samples and code
+> later found wrong. Kept only as a record; `src/solar_uq/known_defects.py` says what is wrong with each family.
 
 Test set, mean ± std over seeds {1, 7, 42}; per seed, the run with the lowest validation RMSE_day. Persistence and the networks are scored on every 10-min test sample; SARIMA (causal rolling origin) only on on-the-hour origins, so its row is not on the same sample. The same-sample comparison and the paired tests are in runs/paired_comparison/summary.json (scripts/analysis/paired_comparison.py).
 
