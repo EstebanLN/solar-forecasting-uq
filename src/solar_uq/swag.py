@@ -58,12 +58,11 @@ class SWAG:
         """Load the SWA solution (the mean of the Gaussian)."""
         self._set(self.mean)
 
-    def sample(self, scale: float = 0.5, generator: torch.Generator | None = None) -> None:
+    def sample(self, scale: float = 1.0, generator: torch.Generator | None = None) -> None:
         """Draw weights from the SWAG Gaussian and load them into the model.
 
-        The covariance is (scale / 2) * (Sigma_diag + D D^T / (K - 1)). Maddox et al.
-        (2019, Eq. 1) already halve it, so scale = 0.5 here is their scale 0.25 and
-        scale = 1 reproduces their Eq. 1.
+        The covariance is (scale / 2) * (Sigma_diag + D D^T / (K - 1)); scale = 1 is
+        Eq. 1 of Maddox et al. (2019), the scale 0.5 they recommend.
         """
         var = torch.clamp(self.sq_mean - self.mean ** 2, min=1e-30)
         z1 = torch.randn(var.shape, generator=generator, dtype=torch.float64)
