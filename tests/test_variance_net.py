@@ -26,9 +26,7 @@ from solar_uq.variance_net import (
 )
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # Head-swap genericity: same wrapper must work, unmodified, on all 3 archs
-# ─────────────────────────────────────────────────────────────────────────────
 
 def test_make_variance_model_resnet():
     B, L, C, P = 2, 4, 16, 8
@@ -72,9 +70,7 @@ def test_make_variance_model_rejects_non_scalar_head():
         pass
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# gamma_params: softplus must keep alpha, lambda strictly positive
-# ─────────────────────────────────────────────────────────────────────────────
+# gamma_params: the exponential must keep alpha, lambda strictly positive
 
 def test_gamma_params_always_positive():
     raw = torch.tensor([[-50.0, -50.0], [50.0, 50.0], [0.0, 0.0]])
@@ -84,11 +80,9 @@ def test_gamma_params_always_positive():
     assert not torch.isinf(alpha).any() and not torch.isinf(lam).any()
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # The critical check: does minimising gamma_nll_loss actually recover the
 # true Gamma(alpha, lambda) parameters from samples? This is what stands in
 # for trusting the paper's Eq. 6 verbatim (see variance_net.py docstring).
-# ─────────────────────────────────────────────────────────────────────────────
 
 def test_gamma_nll_recovers_known_parameters():
     torch.manual_seed(0)

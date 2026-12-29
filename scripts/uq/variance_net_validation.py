@@ -1,7 +1,5 @@
 #!/usr/bin/env python
-"""
-scripts/uq/variance_net_validation.py — validate the aleatoric variance network against
-a KNOWN heteroscedastic sigma(x).
+"""Validate the aleatoric variance network against a known heteroscedastic sigma(x).
 
 Why: on the real data the variance network returned a near-constant sigma_a
 (mean 302 W/m^2, std 12, corr 0.23 vs |residual|) — i.e. it was homoscedastic in
@@ -19,27 +17,18 @@ Two parameterisations are compared on identical data and identical training:
     physical units (scaled by SCALE, mimicking W/m^2).
   * 'exp-normalised'    — the current code: exp(raw), residual normalised.
 
-Usage:  .venv/bin/python scripts/uq/variance_net_validation.py
+    python scripts/uq/variance_net_validation.py
 """
 from __future__ import annotations
 
+import argparse
 import sys
 
 import numpy as np
 import torch
 import torch.nn as nn
 
-
-from solar_uq.variance_net import gamma_nll_loss, gamma_params, aleatoric_variance
-
-import argparse
-_ap = argparse.ArgumentParser()
-_ap.add_argument("--epochs", type=int, default=400)
-_ap.add_argument("--n", type=int, default=6000)
-_ap.add_argument("--scale", type=float, default=300.0)
-_A = _ap.parse_args()
-SCALE = _A.scale       # stands in for the W/m^2 magnitude of the real residuals
-N, EPOCHS = _A.n, _A.epochs
+from solar_uq.variance_net import aleatoric_variance, gamma_nll_loss, gamma_params
 
 
 def softplus_params(raw, eps=1e-6):
@@ -48,25 +37,25 @@ def softplus_params(raw, eps=1e-6):
             nn.functional.softplus(raw[..., 1]) + eps)
 
 
-def make_data(seed=0):
+def make_data(n, seed=0):
     rng = np.random.default_rng(seed)
-    x = rng.uniform(-3, 3, size=(N, 1))
+    x = rng.uniform(-3, 3, size=(n, 1))
     f = 2.0 * np.sin(x[:, 0])                       # true mean
     sigma = 0.3 + 0.9 * np.abs(x[:, 0]) / 3.0       # TRUE heteroscedastic sd (0.3 -> 1.2)
-    y = f + sigma * rng.standard_normal(N)
+    y = f + sigma * rng.standard_normal(n)
     return (torch.tensor(x, dtype=torch.float32),
             torch.tensor(f, dtype=torch.float32),
             torch.tensor(y, dtype=torch.float32),
             sigma)
 
 
-def fit(x, r, use_exp: bool, seed=0):
+def fit(x, r, use_exp: bool, epochs: int, seed=0):
     """Train the 2-output Gamma head on squared residuals r; return sigma_hat."""
     torch.manual_seed(seed)
     net = nn.Sequential(nn.Linear(1, 64), nn.ReLU(), nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 2))
     opt = torch.optim.Adam(net.parameters(), lr=1e-3)
     params = gamma_params if use_exp else softplus_params
-    for _ in range(EPOCHS):
+    for _ in range(epochs):
         opt.zero_grad(set_to_none=True)
         alpha, lam = params(net(x))
         loss = gamma_nll_loss(alpha, lam, r)
@@ -90,21 +79,26 @@ def report(name, sigma_hat, sigma_true):
 
 
 def main():
-    x, f, y, sigma_true = make_data()
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--epochs", type=int, default=400)
+    p.add_argument("--n", type=int, default=6000)
+    p.add_argument("--scale", type=float, default=300.0, help="stands in for the W/m2 magnitude of the real residuals")
+    a = p.parse_args()
+    x, f, y, sigma_true = make_data(a.n)
 
     print("=" * 74)
     print("VARIANCE-NET VALIDATION — known heteroscedastic sigma(x)")
-    print(f"  epochs={EPOCHS} | n={N} | true sigma in [{sigma_true.min():.2f}, {sigma_true.max():.2f}] "
-          f"| physical scale = {SCALE:g}")
+    print(f"  epochs={a.epochs} | n={a.n} | true sigma in [{sigma_true.min():.2f}, {sigma_true.max():.2f}] "
+          f"| physical scale = {a.scale:g}")
     print("-" * 74)
 
     # residual from the exact frozen mean -> E[r|x] = sigma(x)^2
     r_norm = (f - y) ** 2                                    # normalised units, O(1)
-    r_phys = r_norm * (SCALE ** 2)                           # physical-like units, O(1e4)
+    r_phys = r_norm * (a.scale ** 2)                         # physical-like units, O(1e4)
 
-    sh_old, _ = fit(x, r_phys, use_exp=False)
-    sh_old = sh_old / SCALE                                  # back to comparable units
-    sh_new, _ = fit(x, r_norm, use_exp=True)
+    sh_old, _ = fit(x, r_phys, False, a.epochs)
+    sh_old = sh_old / a.scale                                # back to comparable units
+    sh_new, _ = fit(x, r_norm, True, a.epochs)
 
     ok_old = report("softplus-physical", sh_old, sigma_true)
     ok_new = report("exp-normalised", sh_new, sigma_true)

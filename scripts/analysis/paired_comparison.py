@@ -23,20 +23,18 @@ import numpy as np
 import pandas as pd
 
 from solar_uq import paths
+from solar_uq.metrics import DAY_GHI
 from solar_uq.paired import BLOCK, RESAMPLES, daily_sums, holm, interval_and_p, resampled_means
 from solar_uq.provenance import provenance, save_json
 from solar_uq.run_select import HOURS, SITES, model_forecasts, reference_forecasts
-from solar_uq.zoo import ARCHS
-
-DAY = 20.0
-FUSIONS = ("fusion_resnet", "fusion_graphsage")
+from solar_uq.zoo import ARCHS, FUSIONS
 
 
 def compare(site: str, hours: int, a: pd.DataFrame, b: pd.DataFrame, rng) -> dict:
     """a and b hold one column per seed; a reference repeats its only column for every seed of the other."""
     ref = reference_forecasts(site, hours)
     seeds = [s for s in a if s in b]
-    day = (ref["y"] >= DAY).to_numpy()
+    day = (ref["y"] >= DAY_GHI).to_numpy()
     error = np.column_stack([a[seeds], b[seeds], ref["persistence"]]) - ref["y"].to_numpy()[:, None]
     (sse, n), k = daily_sums(error[day] ** 2, ref.index[day]), len(seeds)
 

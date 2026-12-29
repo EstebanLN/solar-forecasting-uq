@@ -90,7 +90,8 @@ def check_site(site: str, index_files: list[Path], workers: int) -> dict:
     n = int(np.isfinite(k.reindex(label)).sum())
     distance = float(np.hypot(best // size - size // 2, best % size - size // 2))
     best_lag = min(by_lag, key=by_lag.get)
-    out = {"days": len(files), "days_expected": len(pd.date_range(first, last)), **counts, "daytime_pairs": n, "pixel": goes.site_pixel(site),
+    out = {"days": len(files), "days_expected": len(pd.date_range(first, last)), **counts,
+           "daytime_pairs": n, "pixel": goes.site_pixel(site),
            "corr_visible_at_station": round(float(vis[c]), 3), "corr_infrared_at_station": round(float(ir[c]), 3),
            "corr_visible_best_pixel": round(float(vis[best]), 3), "best_pixel_distance": round(distance, 1),
            "corr_visible_at_window_corners": [round(float(vis[i]), 3) for i in (0, size - 1, -size, -1)],
@@ -105,7 +106,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=8)
     args = ap.parse_args()
     files = sorted(f for f in paths.GOES_INDEX.glob("*/*.npz") if (paths.GOES_SITES / f.stem[:4] / f.name).exists())
-    result = {s: check_site(s, files, args.workers) for s in goes.SITES}
+    result = {s: check_site(s, files, args.workers) for s in goes.COORDINATES}
     paths.GOES_CHECK.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=1))
     sys.exit(0 if all(r["pass"] for r in result.values()) else 1)

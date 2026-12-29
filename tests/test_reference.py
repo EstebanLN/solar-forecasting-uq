@@ -1,3 +1,4 @@
+"""The reference forecasts on a synthetic record with known persistence."""
 import numpy as np
 import pandas as pd
 

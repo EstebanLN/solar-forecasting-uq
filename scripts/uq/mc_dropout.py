@@ -7,9 +7,7 @@ test split. The spread across passes is the epistemic estimate.
 
 Dropout sits in the prediction head of every architecture except the FlatMLP, so for those this
 samples the last layers and not the encoder: the band is a lower bound on epistemic uncertainty.
-A cell whose search chose dropout 0 has no band at all; --list shows which ones do.
 
-    python scripts/uq/mc_dropout.py --arch resnet --list
     python scripts/uq/mc_dropout.py --arch resnet --site uniandes --hours_ahead 6 --seed 42
 
 Output: runs/<arch>_mc_dropout/<site>_H<H>_L<L>_P<patch>_seed<seed>_T<passes>/
@@ -22,11 +20,11 @@ import numpy as np
 import torch
 
 from solar_uq import paths, zoo
+from solar_uq.cli import add_cell
 from solar_uq.data import make_loader
 from solar_uq.intervals import ensemble_metrics
 from solar_uq.metrics import skill_score
 from solar_uq.provenance import provenance, save_json
-from solar_uq.run_select import canonical_runs
 
 
 def enable_mc_dropout(model) -> int:
@@ -50,30 +48,14 @@ def mc_predict(model, loader, normalizer, device, n_passes: int, seed: int):
 
 def main() -> None:
     p = argparse.ArgumentParser(description="MC dropout epistemic uncertainty of a tuned model")
-    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
-    p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
-    p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
+    add_cell(p)
     p.add_argument("--n_passes", type=int, default=50)
     p.add_argument("--mc_seed", type=int, default=0, help="seed of the dropout masks")
-    p.add_argument("--day_threshold", type=float, default=20.0)
-    p.add_argument("--list", action="store_true", help="show the tuned dropout of every cell and exit")
     args = p.parse_args()
-
-    if args.list:
-        for (site, h, seed), r in sorted(canonical_runs(args.arch).items()):
-            d = zoo.tuned_dropout(r["best_params"])
-            print(f"{site:9s} h{h} s{seed:<3d} dropout={d:.2f}{'' if d > 0 else '  (no band)'}"
-                  f"{'' if r['ckpt'] else '  NO_CKPT'}")
-        return
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     cell = zoo.canonical_run(args.arch, args.site, args.hours_ahead, args.seed)
     bp = cell["best_params"]
-    if zoo.tuned_dropout(bp) <= 0:
-        raise SystemExit("the search of this cell chose dropout 0: MC dropout gives no band (see --list)")
     D = zoo.build_data(args.arch, args.site, args.hours_ahead, args.seed, args.patch, args.k_neighbors,
                        args.day_threshold)
     model = zoo.load_canonical(args.arch, cell, D, args.patch, args.k_neighbors, dev)
@@ -102,7 +84,7 @@ def main() -> None:
         "mc_dropout": {"n_passes": args.n_passes, "tuned_dropout": zoo.tuned_dropout(bp), "dropout_modules": n_drop,
                        "mc_seed": args.mc_seed},
         "baselines": {"persistence_test": base}, "final_test": et})
-    print(f"Saved -> {run_dir}")
+    print(f"Saved -> {paths.rel(run_dir)}")
 
 
 if __name__ == "__main__":

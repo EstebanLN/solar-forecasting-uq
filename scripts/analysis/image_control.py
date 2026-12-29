@@ -23,13 +23,13 @@ import pandas as pd
 import torch
 
 from solar_uq import paths, zoo
+from solar_uq.cli import add_cell
 from solar_uq.data import make_loader
 from solar_uq.metrics import metrics_from_arrays
 from solar_uq.paired import daily_sums, resampled_means
 from solar_uq.provenance import provenance, save_json
 from solar_uq.train import collect_predictions, seed_everything, train_one_model
 
-ARCHS = ("mlp", "resnet", "graphsage", "graphsage_fixed", "convgraph")
 LEAK_MARGIN = 0.02      # the mean of the training years is not the best constant for the test year
 
 
@@ -66,15 +66,9 @@ def compare(y: np.ndarray, a: np.ndarray, b: np.ndarray, origins, day_threshold:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--arch", required=True, choices=ARCHS)
-    p.add_argument("--site", required=True, choices=["elpaso", "uniandes"])
-    p.add_argument("--hours_ahead", type=int, required=True, choices=[1, 3, 6])
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph: neighbour tiles per frame")
+    add_cell(p, archs=zoo.IMAGE_ONLY)
     p.add_argument("--epochs", type=int, default=30)
     p.add_argument("--patience", type=int, default=8)
-    p.add_argument("--day_threshold", type=float, default=20.0)
     a = p.parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
     cell = zoo.canonical_run(a.arch, a.site, a.hours_ahead, a.seed, need_ckpt=False)

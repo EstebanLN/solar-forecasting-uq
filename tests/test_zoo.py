@@ -26,7 +26,8 @@ B, L = 3, 3
 
 def feed(arch):
     sat, graph, tab = torch.randn(B, L, 16, 16, 16), torch.randn(B, L, 256, 16), torch.randn(B, L, 9)
-    return {"surface_only": (tab,), "surface_mlp": (tab,), "mlp": (sat,), "resnet": (sat,), "graphsage": (graph,), "graphsage_fixed": (graph,),
+    return {"surface_only": (tab,), "surface_mlp": (tab,), "mlp": (sat,), "resnet": (sat,),
+            "graphsage": (graph,), "graphsage_fixed": (graph,),
             "convgraph": (sat, torch.randn(B, L, 8, 16, 16, 16), torch.randn(B, L, 8, 2)),
             "fusion_resnet": (sat, tab), "fusion_graphsage": (graph, tab)}[arch]
 

@@ -4,8 +4,7 @@
 #   docker compose -f docker/compose.yaml run --rm solar \
 #       python scripts/tuning/tune.py --arch fusion_resnet --site elpaso --hours_ahead 6 --seed 42
 #
-# mem_limit caps the container's RAM. Keep it well below the host's total on a shared
-# machine (AIA Blanco has 31 GB and other users).
+# mem_limit caps the container's RAM. Keep it well below the host's total on a shared machine.
 services:
   solar:
     image: solar-uq:2026.12

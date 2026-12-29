@@ -29,6 +29,7 @@ import pandas as pd
 import torch
 
 from solar_uq import paths, zoo
+from solar_uq.cli import add_cell
 from solar_uq.data import make_loader
 from solar_uq.metrics import skill_score
 from solar_uq.train import eval_model, seed_everything, train_one_model
@@ -39,17 +40,11 @@ from solar_uq.run_select import derived_runs
 def parse_args():
     p = argparse.ArgumentParser(description="Lottery-ticket iterative magnitude pruning",
                                 formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--arch", required=True, choices=sorted(zoo.ARCHS))
-    p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
-    p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8)
+    add_cell(p)
     p.add_argument("--rounds", type=int, default=10, help="pruning rounds after the dense one")
     p.add_argument("--prune_frac", type=float, default=0.2, help="fraction of surviving weights removed per round")
     p.add_argument("--epochs", type=int, default=30)
     p.add_argument("--patience", type=int, default=8)
-    p.add_argument("--day_threshold", type=float, default=20.0)
     p.add_argument("--max_attempts", type=int, default=3,
                    help="trainings per round; a round whose training loss never drops below --collapse_loss "
                         "is retried with a new data order")
@@ -169,7 +164,8 @@ def main():
         torch.save(dict(theta0=theta0, masks={k: v.cpu() for k, v in masks.items()},
                         model_state=model.state_dict(), best_params=bp, row=row),
                    out / f"ticket_round{r}.pt")
-        save_json(out / "summary.json", dict(method="lottery_ticket", provenance=provenance(), arch=args.arch, site=args.site, hours_ahead=args.hours_ahead,
+        save_json(out / "summary.json", dict(
+            provenance=provenance(), method="lottery_ticket", arch=args.arch, site=args.site, hours_ahead=args.hours_ahead,
             seed=args.seed, source_runs={args.seed: cell["run_dir"].name}, n_params_total=n_total,
             n_params_prunable=n_prunable, prune_frac=args.prune_frac,
             max_attempts=args.max_attempts, collapse_loss=args.collapse_loss,

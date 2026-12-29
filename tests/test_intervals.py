@@ -1,3 +1,4 @@
+"""Coverage, interval score and CRPS of the predictive bands."""
 import math
 
 import numpy as np

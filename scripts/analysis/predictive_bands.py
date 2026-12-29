@@ -25,7 +25,8 @@ combined bands, in families fixed beforehand, with Holm's correction inside each
 
     python scripts/analysis/predictive_bands.py
 
-Output: runs/predictive_bands/summary.json (scores and tests) and results/bands.csv (one row per architecture, cell and band).
+Output: runs/predictive_bands/summary.json (scores and tests) and results/bands.csv (one row per architecture,
+cell and band).
 """
 from __future__ import annotations
 
@@ -37,14 +38,13 @@ import pandas as pd
 
 from solar_uq import paths
 from solar_uq.intervals import band_scores, gaussian_crps, interval_score
+from solar_uq.metrics import DAY_GHI
 from solar_uq.paired import BLOCK, RESAMPLES, daily_sums, holm, interval_and_p, resampled_means
 from solar_uq.provenance import provenance, save_json
 from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES, derived_runs, reference_forecasts
-from solar_uq.zoo import ARCHS
+from solar_uq.zoo import ARCHS, FUSIONS
 
-DAY = 20.0
 REFERENCES = ("ch_peen", "dressed_cliper")
-FUSIONS = ("fusion_resnet", "fusion_graphsage")
 
 
 def read_band(run: dict) -> dict[str, np.ndarray]:
@@ -114,7 +114,7 @@ def main() -> None:
     for site in SITES:
         for hours in HOURS:
             ref = reference_forecasts(site, hours)
-            y, day = ref["y"].to_numpy(), (ref["y"] >= DAY).to_numpy()
+            y, day = ref["y"].to_numpy(), (ref["y"] >= DAY_GHI).to_numpy()
             base = {n: dict(crps=float(ref[f"{n}_crps"][day].mean()), interval=interval_score(
                 y[day], ref[f"{n}_lo90"].to_numpy()[day], ref[f"{n}_hi90"].to_numpy()[day], 0.1)) for n in REFERENCES}
             crps[site, hours], days[site, hours] = {}, ref.index[day]
@@ -131,7 +131,7 @@ def main() -> None:
                 for name, (b, facts) in bands_of(arch, site, hours, runs[-1]).items():
                     if len(b["y"]) != len(y) or not np.allclose(b["y"], y, atol=0.01):
                         raise SystemExit(f"{arch} {site} h{hours}: {name} was scored on other test samples than runs/reference")
-                    s = band_scores(y, b["mu"], b["sigma_epi"], sigma_a, day, DAY)
+                    s = band_scores(y, b["mu"], b["sigma_epi"], sigma_a, day, DAY_GHI)
                     for part in ("epistemic", "combined"):
                         for level, c in s.pop(f"coverage_day_{part}").items():
                             s[f"coverage_day_{part}_{level}"] = c
@@ -148,9 +148,8 @@ def main() -> None:
     save_json(out / "summary.json", dict(
         provenance=provenance(), bands=json.loads(table.to_json(orient="records")), block_days=BLOCK,
         resamples=RESAMPLES, tests=tests))
-    results = paths.RUNS / "results" if paths.REHEARSAL else paths.RESULTS
-    results.mkdir(exist_ok=True)
-    table.to_csv(results / "bands.csv", index=False, float_format="%.4f")
+    paths.RESULTS.mkdir(exist_ok=True)
+    table.to_csv(paths.RESULTS / "bands.csv", index=False, float_format="%.4f")
     show = ["arch", "site", "hours_ahead", "band", "rmse_day", "sigma_epi_day_mean", "sigma_a_day_mean",
             "coverage_day_epistemic_90", "coverage_day_combined_90", "crps_day_combined", "crps_skill_vs_dressed_cliper"]
     print(table.reindex(columns=show).to_string(index=False, float_format="%.3f"))

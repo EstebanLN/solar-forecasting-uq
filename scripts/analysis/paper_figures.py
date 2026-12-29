@@ -11,7 +11,8 @@
     python scripts/analysis/paper_figures.py [--only fig4 fig5]
 
 Figures 1 and 2 read results/summary.csv (results_table.py) and 3 the forecasts under runs/; 4 to 6 the ground
-records. The satellite images have their own script, satellite_figures.py. GHI that was not measured is left out. Output: results/figures/<name>.pdf and .png.
+records. GHI that was not measured is left out. The satellite images have their own script, satellite_figures.py.
+Output: results/figures/<name>.pdf and .png.
 """
 from __future__ import annotations
 
@@ -27,16 +28,16 @@ import pandas as pd
 from solar_uq import paths, plot_style
 from solar_uq.baselines.reference import CLEAR_MIN, K_MAX
 from solar_uq.ground import ground_record
+from solar_uq.metrics import DAY_GHI
 from solar_uq.plot_style import MODEL, SITE, SITE_LABEL, style_axes
 from solar_uq.run_select import HOURS, model_forecasts, reference_forecasts
 from solar_uq.zoo import ARCHS
 
 BARS = [a for a in ARCHS if a != "graphsage_fixed"]     # the ablation has its own table
-DAY = 20.0
 
 
 def bars(value: str, label: str, lines: dict[str, str]):
-    table = pd.read_csv((paths.RUNS / "results" if paths.REHEARSAL else paths.RESULTS) / "summary.csv").query("sample == 'all'").set_index(["site", "model", "hours_ahead"])
+    table = pd.read_csv(paths.RESULTS / "summary.csv").query("sample == 'all'").set_index(["site", "model", "hours_ahead"])
     fig, axes = plt.subplots(1, 2, figsize=(plot_style.FULL_WIDTH_IN, 3.0), sharey=True)
     archs = [a for a in BARS if a in table.index.get_level_values("model")]
     width = 0.8 / len(archs)
@@ -139,13 +140,13 @@ def fig5_acf_csi(_):
 def fig6_delta_hist(_):
     def draw(ax, g, style):
         ghi = g["ghi"]
-        change = ghi.diff(6)[(ghi >= DAY) & (ghi.shift(6) >= DAY)].dropna()
+        change = ghi.diff(6)[(ghi >= DAY_GHI) & (ghi.shift(6) >= DAY_GHI)].dropna()
         ax.hist(change, bins=80, range=(-600, 600), histtype="step", density=True, **style)
 
     return by_site(draw, r"Change of GHI in one hour (W/m$^2$)", "Density")[0]
 
 
-FIGURES = (fig1_skill_day, fig2_rmse_day, fig3_timeseries, fig4_diurnal_profile, fig5_acf_csi, fig6_delta_hist)
+ALL = (fig1_skill_day, fig2_rmse_day, fig3_timeseries, fig4_diurnal_profile, fig5_acf_csi, fig6_delta_hist)
 
 
 def main() -> None:
@@ -157,7 +158,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=42, help="seed of figure 3")
     a = p.parse_args()
     plot_style.apply()
-    for make in FIGURES:
+    for make in ALL:
         name = make.__name__
         if a.only and name.split("_")[0] not in a.only:
             continue

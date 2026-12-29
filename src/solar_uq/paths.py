@@ -9,7 +9,6 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 DATA = PROJECT_ROOT / "data"
-RAW_GROUND = DATA / "raw" / "ground"
 GOES_REGION = DATA / "goes16_region"      # NOAA's own chunks around both stations, one HDF5 per day
 GOES_SITES = DATA / "goes16_sites"        # windows centred on each station, one npz per day
 GOES_INDEX = DATA / "goes16_index"        # source files, times, calibration and checksums, one npz per day
@@ -25,7 +24,7 @@ NEIGHBOR_POOL = DATA / "neighbor_pool_v2"
 # and in its own tree, so what it writes can never be taken for a result.
 REHEARSAL = os.environ.get("SOLAR_UQ_REHEARSAL") == "1"
 RUNS = PROJECT_ROOT / "runs" / ("_rehearsal" if REHEARSAL else "")
-RESULTS = PROJECT_ROOT / "results"
+RESULTS = RUNS / "results" if REHEARSAL else PROJECT_ROOT / "results"
 FIGURES = RESULTS / "figures"
 
 

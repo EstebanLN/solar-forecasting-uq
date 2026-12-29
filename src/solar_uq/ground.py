@@ -14,9 +14,10 @@ import numpy as np
 import pandas as pd
 
 from solar_uq import paths
-from solar_uq.clearsky import clear_sky_ghi, unmeasured_reasons
+from solar_uq.clearsky import clear_sky_ghi, not_measured
 
-STEP = pd.Timedelta(minutes=10)
+STEP_MINUTES = 10
+STEP = pd.Timedelta(minutes=STEP_MINUTES)
 LABEL_SHIFT = {"elpaso": pd.Timedelta(0), "uniandes": -STEP}
 CLEARSKY_MIN = 10.0     # W/m2: below this the clear-sky index is meaningless (night, twilight) and set to 0
 CSI_MAX = 2.0
@@ -43,7 +44,7 @@ def ground_record(site: str) -> pd.DataFrame:
     return pd.DataFrame({
         "ghi": raw["ghi"],
         "clear_sky": clear,
-        "measured": ~unmeasured_reasons(raw["ghi"], clear).any(axis=1),
+        "measured": ~not_measured(raw["ghi"], clear),
         "clear_sky_index": (raw["ghi"] / clear).where(clear > CLEARSKY_MIN, 0.0).clip(0.0, CSI_MAX),
         "air_temperature_c": raw["air_temperature_c"],
         "wind_x": wind_x,

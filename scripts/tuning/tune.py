@@ -25,13 +25,13 @@ import pandas as pd
 import torch
 
 from solar_uq import paths, zoo
+from solar_uq.cli import add_cell
 from solar_uq.data import make_loader
+from solar_uq.ground import STEP_MINUTES
 from solar_uq.metrics import metrics_from_arrays, skill_score
 from solar_uq.provenance import provenance, save_json
-from solar_uq.train import Diverged, collect_predictions, seed_everything, train_one_model
+from solar_uq.train import OUT_OF_MEMORY, Diverged, collect_predictions, seed_everything, train_one_model
 
-FREQ_MIN = 10
-OUT_OF_MEMORY = 75
 SEARCH = dict(epochs=20, patience=6)
 REFIT = dict(epochs=30, patience=8)
 # The surface-only references train in seconds, so they get the longest schedule in both stages: a
@@ -130,15 +130,9 @@ SPACES = {
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
-    p.add_argument("--site", required=True, choices=["elpaso", "uniandes"])
-    p.add_argument("--hours_ahead", type=int, required=True, choices=[1, 3, 6])
-    p.add_argument("--seed", type=int, required=True)
+    add_cell(p)
     p.add_argument("--n_trials", type=int, default=75)
     p.add_argument("--refit_draws", type=int, default=3)
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph: neighbour tiles per frame")
-    p.add_argument("--day_threshold", type=float, default=20.0)
     return p.parse_args()
 
 
@@ -151,7 +145,7 @@ def main() -> None:
 
     seed_everything(a.seed)
     D = zoo.build_data(a.arch, a.site, a.hours_ahead, a.seed, a.patch, a.k_neighbors, a.day_threshold)
-    norm, L, H = D["normalizer"], D["L"], a.hours_ahead * 60 // FREQ_MIN
+    norm, L, H = D["normalizer"], D["L"], a.hours_ahead * 60 // STEP_MINUTES
     cell = f"{a.arch}_{a.site}_h{a.hours_ahead}_s{a.seed}_P{a.patch}"
     print(f"{cell} | {device} | train/val/test = {len(D['train'])}/{len(D['val'])}/{len(D['test'])} | "
           f"persistence test RMSE_day = {D['baseline_test']['rmse_day']:.1f}", flush=True)
@@ -246,7 +240,7 @@ def main() -> None:
         data_paths=dict(manifests=paths.rel(paths.manifest_dir(a.site, a.hours_ahead)),
                         patches=paths.rel(paths.patch_dir(a.site, a.patch)),
                         ground=paths.rel(paths.ground_parquet(a.site))),
-        temporal=dict(freq_min=FREQ_MIN, history_steps_L=L, horizon_steps_H=H, history_hours=L * FREQ_MIN / 60,
+        temporal=dict(freq_min=STEP_MINUTES, history_steps_L=L, horizon_steps_H=H, history_hours=L * STEP_MINUTES / 60,
                       horizon_hours=float(a.hours_ahead)),
         spatial=dict(patch=a.patch, channels=16, k_neighbors=a.k_neighbors if a.arch == "convgraph" else None),
         target_norm=dict(y_mean_train=norm.mean, y_std_train=norm.std),

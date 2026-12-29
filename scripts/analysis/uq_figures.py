@@ -22,14 +22,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from solar_uq import plot_style
-from solar_uq.plot_style import METHOD, style_axes
+from solar_uq.metrics import DAY_GHI
+from solar_uq.plot_style import METHOD, SITE_LABEL, style_axes
 from solar_uq.run_select import HOURS, derived_runs
 from solar_uq.zoo import ARCHS
 
 C_ENS, C_SWAG, C_REF = METHOD["Deep ensemble"], METHOD["MultiSWAG"], METHOD["Reference"]
-SITES = plot_style.SITE_LABEL
 LEVELS = np.linspace(0.05, 0.99, 48)
-DAY = 20.0
 
 
 def daytime_band(family, site, h):
@@ -38,7 +37,7 @@ def daytime_band(family, site, h):
     if not runs:
         return None
     z = np.load(runs[-1]["run_dir"] / "test_pred.npz")
-    day = z["y"] >= DAY
+    day = z["y"] >= DAY_GHI
     return {k: z[k][day].astype(np.float64) for k in ("y", "mu", "sigma_epi", "sigma_a") if k in z}
 
 
@@ -49,18 +48,18 @@ def coverage_curve(y, mu, sigma):
 
 def grid():
     fig, axes = plt.subplots(2, 3, figsize=(plot_style.FULL_WIDTH_IN, 4.6), sharex=True, sharey=True)
-    for i, site in enumerate(SITES):
+    for i, site in enumerate(SITE_LABEL):
         for j, h in enumerate(HOURS):
             if i == 0:
                 axes[i, j].set_title(f"{h} h")
-        axes[i, 0].annotate(SITES[site], xy=(-0.42, 0.5), xycoords="axes fraction", rotation=90,
+        axes[i, 0].annotate(SITE_LABEL[site], xy=(-0.42, 0.5), xycoords="axes fraction", rotation=90,
                             va="center", ha="center", fontsize=10)
     return fig, axes
 
 
 def fig_reliability(arch):
     fig, axes = grid()
-    for i, site in enumerate(SITES):
+    for i, site in enumerate(SITE_LABEL):
         for j, h in enumerate(HOURS):
             ax, b = axes[i, j], daytime_band(f"{arch}_combined_uq", site, h)
             ax.plot([0, 1], [0, 1], color=C_REF, lw=0.8, ls=":")
@@ -88,7 +87,7 @@ def fig_reliability(arch):
 
 def fig_sigma_error(arch):
     fig, axes = grid()
-    for i, site in enumerate(SITES):
+    for i, site in enumerate(SITE_LABEL):
         for j, h in enumerate(HOURS):
             ax, b = axes[i, j], daytime_band(f"{arch}_combined_uq", site, h)
             ax.plot([0, 500], [0, 500], color=C_REF, lw=0.8, ls=":")

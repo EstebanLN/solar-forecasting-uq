@@ -11,9 +11,9 @@ from the canonical tuned model, each with its own noise and minibatch order. Wha
 --precond, --map_start_epochs and --hold_lr_after_burn_in change the sampler itself (solar_uq.sgld).
 Give each combination its own --arm name; chains with different settings cannot share a run directory.
 
-    python scripts/uq/sgld_multichain.py --arch mlp --site uniandes --hours_ahead 6 --arm dense --chain 0
+    python scripts/uq/sgld_multichain.py --arch mlp --site uniandes --hours_ahead 6 --seed 42 --arm dense --chain 0
     ...                                                                             --chain 3
-    python scripts/uq/sgld_multichain.py --arch mlp --site uniandes --hours_ahead 6 --arm dense --combine
+    python scripts/uq/sgld_multichain.py --arch mlp --site uniandes --hours_ahead 6 --seed 42 --arm dense --combine
 
 Each chain is one process and saves its whole state every --ckpt_every epochs, so running the same
 command again continues it. scripts/run_grid.py launches the chains and the final --combine.
@@ -43,6 +43,7 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 
 from solar_uq import lora, paths, zoo
+from solar_uq.cli import add_cell
 from solar_uq.data import make_loader
 from solar_uq.intervals import ensemble_metrics
 from solar_uq.mcmc_diag import ess_bulk, split_rhat
@@ -59,12 +60,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Multi-chain SGLD with split-R-hat and ESS",
                                 formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
-    p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
-    p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
-    p.add_argument("--seed", type=int, default=42, help="seed of the tuned run the chains start from")
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
+    add_cell(p)
     p.add_argument("--arm", required=True, help="name of what is sampled and how; part of the run directory")
     what = p.add_mutually_exclusive_group(required=True)
     what.add_argument("--chain", type=int, help="run this chain (0 to n_chains - 1), or continue it")
@@ -118,7 +114,6 @@ def parse_args() -> argparse.Namespace:
                         "correctly scaled by n_train, a threshold of 1.0 would clip every step")
     p.add_argument("--sgld_prior_precision", type=float, default=10.0,
                    help="precision of the zero-mean Gaussian prior on the sampled parameters")
-    p.add_argument("--day_threshold", type=float, default=20.0)
     return p.parse_args()
 
 

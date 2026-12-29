@@ -23,6 +23,7 @@ import numpy as np
 import torch
 
 from solar_uq import paths, zoo
+from solar_uq.cli import add_cell
 from solar_uq.data import make_loader
 from solar_uq.provenance import provenance, save_json
 from solar_uq.train import seed_everything
@@ -31,19 +32,13 @@ from solar_uq.variance_net import aleatoric_variance, gamma_nll_loss, gamma_para
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Aleatoric variance network on a frozen mean network")
-    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
-    p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
-    p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
+    add_cell(p)
     p.add_argument("--epochs", type=int, default=300,
                    help="sigma(x) modulation emerges late; see scripts/uq/variance_net_validation.py")
     p.add_argument("--patience", type=int, default=40,
                    help="long on purpose: a short one stops before the heteroscedasticity appears")
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--weight_decay", type=float, default=1e-5)
-    p.add_argument("--day_threshold", type=float, default=20.0)
     return p.parse_args()
 
 
@@ -148,7 +143,7 @@ def main() -> None:
     (run_dir / "train_log.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
     save_json(run_dir / "summary.json", summary)
     print(f"\nDone. sigma_a mean={sigma_a.mean():.2f} W/m^2 | corr(sigma_a, |residual|)={corr:.3f} "
-          f"| test_gamma_nll={test_nll:.4f}\nSaved -> {run_dir}")
+          f"| test_gamma_nll={test_nll:.4f}\nSaved -> {paths.rel(run_dir)}")
 
 
 if __name__ == "__main__":

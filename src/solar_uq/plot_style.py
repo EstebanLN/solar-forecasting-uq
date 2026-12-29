@@ -1,11 +1,10 @@
 """The one palette and plot format of every figure in the two articles.
 
-Colours are Okabe & Ito's colour-blind-safe set. The TikZ diagrams use the same hex codes, defined
-as cInput, cSpatial, cGraph, cTemporal, cOutput and cMuted in docs/articles/diagram_style.tex: change a
-colour here and there together. The type follows the Elsevier cas template, which sets the contents of
-every figure in its sans serif (Computer Modern Sans, here its Latin Modern cut) at 9 pt, with STIX
-for mathematics. Each figure colours one kind of thing (models, UQ methods or sites) and
-carries a legend, so a hue may mean a model in one figure and a method in another.
+Colours are Okabe & Ito's colour-blind-safe set, which the TikZ diagrams of the articles also use. The
+type follows the Elsevier cas template, which sets the contents of every figure in its sans serif
+(Computer Modern Sans, here its Latin Modern cut) at 9 pt, with STIX for mathematics. Each figure
+colours one kind of thing (models, UQ methods or sites) and carries a legend, so a hue may mean a model
+in one figure and a method in another.
 """
 from __future__ import annotations
 
@@ -23,10 +22,6 @@ OKABE_ITO = {
     "sky": "#56B4E9", "purple": "#CC79A7", "yellow": "#F0E442", "black": "#000000",
 }
 GREY, INK, GRID = "#999999", "#333333", "#E5E5E5"
-
-# LaTeX names of the diagram colours (diagram_style.tex)
-ROLE = {"cInput": OKABE_ITO["blue"], "cSpatial": OKABE_ITO["purple"], "cGraph": OKABE_ITO["orange"],
-        "cTemporal": OKABE_ITO["green"], "cOutput": OKABE_ITO["vermillion"], "cMuted": GREY}
 
 MODEL = {
     "Persistence": GREY,
@@ -73,12 +68,11 @@ def apply() -> None:
 
 
 def save(fig, name: str) -> None:
-    folder = paths.RUNS / "figures" if paths.REHEARSAL else paths.FIGURES
-    folder.mkdir(parents=True, exist_ok=True)
+    paths.FIGURES.mkdir(parents=True, exist_ok=True)
     for ext in ("pdf", "png"):
-        fig.savefig(folder / f"{name}.{ext}")
+        fig.savefig(paths.FIGURES / f"{name}.{ext}")
     plt.close(fig)
-    print(f"saved {paths.rel(folder / name)}.pdf and .png", flush=True)
+    print(f"saved {paths.rel(paths.FIGURES / name)}.pdf and .png", flush=True)
 
 
 def style_axes(ax) -> None:

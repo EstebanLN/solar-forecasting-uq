@@ -9,35 +9,19 @@ training jobs.
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
-EXPECTED = {
-    "torch": "2.14.1+cu130",
-    "optuna": None,
-    "numpy": None,
-    "pandas": None,
-    "h5py": None,
-    "statsmodels": None,
-}
+import torch
+
+from solar_uq import paths
+from solar_uq.provenance import packages_off_the_lock
 
 
 def main() -> int:
-    ok = True
     print(f"python {sys.version.split()[0]}")
 
-    for name, want in EXPECTED.items():
-        try:
-            mod = __import__(name)
-        except Exception as exc:  # noqa: BLE001
-            print(f"[FAIL] import {name}: {exc}")
-            ok = False
-            continue
-        have = getattr(mod, "__version__", "?")
-        flag = "ok" if want is None or have == want else "MISMATCH"
-        ok &= flag == "ok"
-        print(f"[{flag}] {name} {have}" + ("" if flag == "ok" else f" (expected {want})"))
-
-    import torch
+    off = packages_off_the_lock()
+    print("\n".join(f"[MISMATCH] {package}" for package in off) or "[ok] every package as in requirements.lock.txt")
+    ok = not off
 
     if torch.cuda.is_available():
         dev = torch.device("cuda")
@@ -51,10 +35,7 @@ def main() -> int:
         print("[FAIL] CUDA not available (missing --gpus all or driver < 580?)")
         ok = False
 
-    import solar_uq
-    from solar_uq import paths
-
-    print(f"[ok] solar_uq from {Path(solar_uq.__file__).parent}, PROJECT_ROOT={paths.PROJECT_ROOT}")
+    print(f"[ok] solar_uq in {paths.PROJECT_ROOT}")
     for p in (paths.MANIFESTS, paths.PATCHES, paths.GROUND_ALIGNED, paths.NEIGHBOR_POOL, paths.RUNS, paths.RESULTS):
         sub = paths.rel(p)
         print(f"[{'ok' if p.exists() else '--'}] {sub}" + ("" if p.exists() else " (not mounted)"))

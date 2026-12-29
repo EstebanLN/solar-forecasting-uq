@@ -177,5 +177,3 @@ runs/**/optuna_storage/
 runs/**/_*_descartados/
 runs/**/_killed_*/
 
-# Frozen wheels for the Docker image (5.4 GB, kept on the server)
-docker/wheelhouse/

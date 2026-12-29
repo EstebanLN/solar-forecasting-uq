@@ -1,3 +1,4 @@
+"""The SWAG samples have the covariance of equation 1 of Maddox et al. (2019)."""
 import torch
 
 from solar_uq.swag import SWAG

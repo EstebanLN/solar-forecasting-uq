@@ -137,9 +137,11 @@ def fig_sat_windows(t: pd.Timestamp):
                 plt.setp(ax.spines.values(), color=SITE[site], lw=2)
             scale_bar(ax, 50 if size == side else 10, pixel_km(site)[1], size)
             if site == "uniandes" and size == PATCH:
-                fig.colorbar(shown, ax=axes[:, 1 if band == VISIBLE else 2], location="bottom", shrink=0.95, pad=0.02, label=LABEL[band])
+                fig.colorbar(shown, ax=axes[:, 1 if band == VISIBLE else 2], location="bottom", shrink=0.95,
+                             pad=0.02, label=LABEL[band])
         row[0].set_ylabel(SITE_LABEL[site], fontsize=10)
-    for ax, title in zip(axes[0], (f"{side}×{side} pixels, tiles", f"{PATCH}×{PATCH} pixels, visible", f"{PATCH}×{PATCH} pixels, infrared")):
+    for ax, title in zip(axes[0], (f"{side}×{side} pixels, tiles", f"{PATCH}×{PATCH} pixels, visible",
+                                  f"{PATCH}×{PATCH} pixels, infrared")):
         ax.set_title(title, fontsize=9)
     return fig
 

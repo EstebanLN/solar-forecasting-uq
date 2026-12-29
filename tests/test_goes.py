@@ -19,7 +19,7 @@ def test_station_pixels_match_pyproj():
     assert goes.site_pixel("elpaso") == (2176, 2781)
     pyproj = pytest.importorskip("pyproj")
     p = pyproj.Proj(proj="geos", h=35786023.0, lon_0=-75.0, sweep="x", a=6378137.0, b=6356752.31414)
-    for site, (lat, lon) in goes.SITES.items():
+    for site, (lat, lon) in goes.COORDINATES.items():
         x, y = p(lon, lat)
         row, col = (0.151844 - y / 35786023.0) / 5.6e-5, (x / 35786023.0 + 0.151844) / 5.6e-5
         assert np.allclose(goes.latlon_to_pixel(lat, lon), (row, col), atol=1e-3)
@@ -27,7 +27,7 @@ def test_station_pixels_match_pyproj():
 
 def test_window_puts_the_station_at_its_centre_index():
     rows, cols = np.mgrid[goes.ROW0:goes.ROW0 + goes.SHAPE[0], goes.COL0:goes.COL0 + goes.SHAPE[1]]
-    for site in goes.SITES:
+    for site in goes.COORDINATES:
         for size in (16, 64, 256):
             w = goes.site_window(site, size)
             assert rows[w].shape == (size, size)
@@ -37,7 +37,7 @@ def test_window_puts_the_station_at_its_centre_index():
 
 
 def test_region_reaches_upwind_of_the_stations():
-    for site in goes.SITES:
+    for site in goes.COORDINATES:
         r, c = goes.site_pixel(site)
         north, east = r - goes.ROW0, goes.COL0 + goes.SHAPE[1] - 1 - c
         assert min(north, east) * 2 > 0.015 * 3600 * (4 + 6)       # km; pixels are at least 2 km
@@ -85,7 +85,7 @@ def test_download_keeps_the_exact_pixels(tmp_path, monkeypatch, shuffle):
     with h5py.File(tmp_path / "region/2023/20230410.h5") as f:
         for (q, b), px in truth.items():
             assert np.array_equal(f[("cmi", "dqf")[q]][102, b], px)
-            for s in goes.SITES:
+            for s in goes.COORDINATES:
                 assert np.array_equal(sites[s + ("", "_dqf")[q]][102, b], px[goes.site_window(s, 64)])
         assert (f["cmi"][101] == goes.FILL).all()
 

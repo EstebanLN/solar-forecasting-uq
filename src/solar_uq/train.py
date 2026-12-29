@@ -10,8 +10,10 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
-from .data import TargetNormalizer
-from .metrics import metrics_from_arrays
+from solar_uq.data import TargetNormalizer
+from solar_uq.metrics import DAY_GHI, metrics_from_arrays
+
+OUT_OF_MEMORY = 75       # exit code of a search that other jobs left without GPU memory: the scheduler tries it again
 
 
 # ---------------------------------------------------------------------------
@@ -46,7 +48,7 @@ def collect_predictions(model: nn.Module, loader: DataLoader, normalizer: Target
 
 
 def eval_model(model: nn.Module, loader: DataLoader, normalizer: TargetNormalizer,
-               day_threshold: float = 20.0, device: str = "cpu") -> Dict[str, float]:
+               day_threshold: float = DAY_GHI, device: str = "cpu") -> Dict[str, float]:
     """Metrics in physical units (W/m2)."""
     return metrics_from_arrays(*collect_predictions(model, loader, normalizer, device), day_threshold=day_threshold)
 
@@ -73,7 +75,7 @@ def train_one_model(
     epochs: int = 30,
     patience: int = 8,
     min_delta: float = 0.0,
-    day_threshold: float = 20.0,
+    day_threshold: float = DAY_GHI,
     device: str = "cpu",
     optuna_trial: Optional[Any] = None,
 ) -> Dict[str, Any]:

@@ -25,11 +25,11 @@ import pandas as pd
 from solar_uq import goes, paths
 from solar_uq.clearsky import STATIONS, unmeasured_reasons
 from solar_uq.data import FrameStore, parse_history
-from solar_uq.ground import STEP, ground_record
+from solar_uq.ground import STEP, STEP_MINUTES, ground_record
+from solar_uq.metrics import DAY_GHI
 
-FREQ_MIN = 10
 HISTORY_HOURS = 4
-L = HISTORY_HOURS * 60 // FREQ_MIN
+L = HISTORY_HOURS * 60 // STEP_MINUTES
 
 SPLITS = {                   # UTC dates; the end date is not included
     "uniandes": {
@@ -90,7 +90,7 @@ def build(site: str, horizons: list[int], patch: int) -> None:
     for split, (start, end) in SPLITS[site].items():
         part = (ghi.index >= pd.Timestamp(start, tz="UTC")) & (ghi.index < pd.Timestamp(end, tz="UTC"))
         for hours in horizons:
-            H = hours * 60 // FREQ_MIN
+            H = hours * 60 // STEP_MINUTES
             man = build_manifest(site, ghi[part], measured[part], imaged[part], H)
             out = paths.manifest_dir(site, hours)
             out.mkdir(parents=True, exist_ok=True)
@@ -100,7 +100,7 @@ def build(site: str, horizons: list[int], patch: int) -> None:
             man.to_parquet(out / f"manifest_{split}.parquet", index=False)
             (out / "dataset_meta.json").write_text(json.dumps({
                 "site": site,
-                "freq_min": FREQ_MIN,
+                "freq_min": STEP_MINUTES,
                 "horizon_steps": H,
                 "horizon_hours": hours,
                 "history_steps": L,
@@ -110,7 +110,7 @@ def build(site: str, horizons: list[int], patch: int) -> None:
                 "splits": SPLITS[site],
                 "bands": bands[hours],
             }, indent=2) + "\n")
-            print(f"  {split:5s} h{hours}: {len(man):,} samples ({int((man.y >= 20).sum()):,} daytime)")
+            print(f"  {split:5s} h{hours}: {len(man):,} samples ({int((man.y >= DAY_GHI).sum()):,} daytime)")
 
 
 def main() -> None:

@@ -8,13 +8,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from solar_uq.metrics import DAY_GHI
+
 STATIONS = {                 # the only definition of the coordinates; solar_uq.goes takes them from here
     "elpaso": dict(latitude=9.7835, longitude=-73.7227, altitude=50),
     "uniandes": dict(latitude=4.602, longitude=-74.066, altitude=2600),
 }
 LINEAR_TOL = 2e-3      # W/m2: second difference below this lies on an exact straight line
 LINEAR_MIN_RUN = 4     # interior points in a row (one hour with the two ends)
-NIGHT_GHI = 20.0       # W/m2: the daytime threshold of the metrics
 SUN_UP = 150.0         # W/m2 of clear-sky GHI: the sun is well above the horizon
 DEAD_GHI = 1.0         # W/m2: no cloud brings a 10-minute mean this low with the sun up
 ERRATIC_STEP = 0.265   # mean |change| of the clear-sky index between samples of a day: above the
@@ -44,7 +45,7 @@ def interpolated(ghi: pd.Series) -> pd.Series:
 def night_readings(ghi: pd.Series, clear_sky: pd.Series) -> pd.Series:
     """Daytime levels with the sun down for at least one step on each side, which leaves dusk out."""
     dark = clear_sky <= 0
-    return dark & dark.shift(1, fill_value=True) & dark.shift(-1, fill_value=True) & (ghi >= NIGHT_GHI)
+    return dark & dark.shift(1, fill_value=True) & dark.shift(-1, fill_value=True) & (ghi >= DAY_GHI)
 
 
 def erratic_days(ghi: pd.Series, clear_sky: pd.Series) -> pd.Series:

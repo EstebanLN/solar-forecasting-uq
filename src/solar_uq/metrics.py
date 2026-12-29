@@ -6,11 +6,13 @@ from typing import Dict
 import numpy as np
 import pandas as pd
 
+DAY_GHI = 20.0       # W/m2: a sample counts as daytime when its measured GHI reaches this
+
 
 def metrics_from_arrays(
     y_true: np.ndarray,
     y_pred: np.ndarray,
-    day_threshold: float = 20.0,
+    day_threshold: float = DAY_GHI,
 ) -> Dict[str, float]:
     """RMSE, MAE (all samples) and RMSE_day, MAE_day (y_true >= day_threshold).
 
@@ -49,7 +51,7 @@ def skill_score(rmse_model: float, rmse_baseline: float) -> float:
 def eval_persistence(
     manifest: pd.DataFrame,
     ground_df: pd.DataFrame,
-    day_threshold: float = 20.0,
+    day_threshold: float = DAY_GHI,
 ) -> Dict[str, float]:
     """Persistence forecast: ŷ(t+H) = GHI(t), evaluated against manifest y."""
     t_label = pd.to_datetime(manifest["t_label"], utc=True)

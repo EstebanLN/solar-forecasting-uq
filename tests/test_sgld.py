@@ -1,3 +1,4 @@
+"""The SGLD optimiser and the chain loop of scripts/uq/sgld_multichain.py sample a posterior known in closed form."""
 import numpy as np
 import torch
 
@@ -118,6 +119,9 @@ def _assert_posterior(draws, mean, cov):
     np.testing.assert_allclose(draws.std(0), sd, rtol=0.25)
 
 
+CELL = ("--site", "uniandes", "--hours_ahead", "6", "--seed", "42")
+
+
 def _load_multichain():
     import importlib.util
     from pathlib import Path
@@ -134,8 +138,9 @@ def _run_chain(tmp_path, monkeypatch):
     train, val, norm, mean, cov = _regression()
     ckpt = tmp_path / "start.pt"
     torch.save({"model_state": _Linear().state_dict()}, ckpt)
-    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--arm", "t", "--chain", "0", "--epochs", "4000", "--burn_in", "200", "--ckpt_every", "0",
-                                      "--val_every", "4000", "--save_predictions", "0", "--sgld_lr", "2e-4", "--sgld_lr_final", "2e-4",
+    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", *CELL, "--arm", "t", "--chain", "0", "--epochs", "4000",
+                                      "--burn_in", "200", "--ckpt_every", "0", "--val_every", "4000",
+                                      "--save_predictions", "0", "--sgld_lr", "2e-4", "--sgld_lr_final", "2e-4",
                                       "--hold_lr_after_burn_in"])
     args = mc.parse_args()
     args.sgld_lr_final = None                      # constant step: the target is then exact up to O(step)
@@ -166,7 +171,8 @@ def test_multichain_saves_the_predictive_draws(tmp_path, monkeypatch):
     train, val, norm, _, _ = _regression()
     ckpt = tmp_path / "start.pt"
     torch.save({"model_state": _Linear().state_dict()}, ckpt)
-    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--arm", "t", "--chain", "0", "--epochs", "60", "--burn_in", "10",
+    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", *CELL, "--arm", "t", "--chain", "0",
+                                      "--epochs", "60", "--burn_in", "10",
                                       "--ckpt_every", "20", "--val_every", "60", "--sgld_lr", "2e-4",
                                       "--save_predictions", "10"])
     args = mc.parse_args()
@@ -208,7 +214,8 @@ def test_an_adapter_chain_runs_through_the_whole_script(tmp_path, monkeypatch):
     val = DataLoader(TensorDataset(x, y), batch_size=8)
 
     def run(epochs):
-        monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--arm", "t", "--chain", "0", "--epochs", str(epochs), "--burn_in", "2",
+        monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", *CELL, "--arm", "t", "--chain", "0",
+                                          "--epochs", str(epochs), "--burn_in", "2",
                                           "--ckpt_every", "5", "--val_every", "5", "--save_predictions", "2", "--lora_rank", "2"])
         return mc.run_chain(0, mc.parse_args(), make, ckpt, "cpu", train, val, (x[:4],), TargetNormalizer(0.0, 1.0), 40,
                             run_dir=tmp_path, pred_loaders={"val": val, "test": val})

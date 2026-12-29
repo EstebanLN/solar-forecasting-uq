@@ -40,7 +40,6 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Callable
 
@@ -50,12 +49,13 @@ if "--rehearse" in sys.argv:              # before solar_uq.paths is imported, a
 import numpy as np  # noqa: E402
 
 from solar_uq import paths, zoo  # noqa: E402
-from solar_uq.provenance import code_version  # noqa: E402
+from solar_uq.provenance import code_version, packages_off_the_lock  # noqa: E402
 from solar_uq.run_select import (  # noqa: E402
     HOURS, REPORT_SEEDS, SITES, canonical_runs, derived_runs, read_summary, sgld_dir, swag_runs, swag_step_file,
     variance_run,
 )
 from solar_uq.swag import LRS, SEARCH_SEED  # noqa: E402
+from solar_uq.train import OUT_OF_MEMORY  # noqa: E402
 
 STAGES = ("tune", "variance", "ensemble", "combined", "dropout", "swag", "lottery", "sgld")
 POINT_ARCHS = ("graphsage_fixed", "surface_mlp")     # each is the contrast of another network: point forecasts only
@@ -74,7 +74,6 @@ REHEARSAL_OPTIONS = {
     "sgld": ["--epochs", "12", "--burn_in", "4", "--val_every", "2", "--n_monitor", "16", "--save_predictions", "2",
              "--ckpt_every", "5"],
 }
-OUT_OF_MEMORY = 75                        # exit code of tune.py when other jobs held the memory
 MAX_ATTEMPTS = 3
 STALLED_HOURS = 3                         # every job writes to its log far more often; one that does not is hung
 CUDA_CONTEXT_MB = 500                     # held by a process outside of what PyTorch reserves
@@ -301,25 +300,12 @@ def collect(job: Job) -> None:
     say(f"FAIL  {job.name} rc={rc} after {took:.0f} min, attempt {job.attempts} of {MAX_ATTEMPTS}: see its log")
 
 
-def packages_off_the_lock(lock: Path) -> list[str]:
-    """Packages installed here in another version than the lock file, or not installed."""
-    off = []
-    for name, want in (line.split("==") for line in lock.read_text().splitlines() if "==" in line):
-        try:
-            have = version(name)
-        except PackageNotFoundError:
-            have = "missing"
-        if have != want:
-            off.append(f"{name} {have}, not {want}")
-    return off
-
-
 def run(jobs: list[Job], a) -> None:
     import fcntl
     commit, changed = code_version()
     if changed and not paths.REHEARSAL:
         raise SystemExit(f"there is uncommitted code: results must name the commit that made them\n{changed}")
-    if off := packages_off_the_lock(paths.PROJECT_ROOT / "docker" / "requirements.lock.txt"):
+    if off := packages_off_the_lock():
         raise SystemExit("this is not the environment of docker/requirements.lock.txt:\n" + "\n".join(off))
     logs = paths.PROJECT_ROOT / "logs"
     logs.mkdir(exist_ok=True)

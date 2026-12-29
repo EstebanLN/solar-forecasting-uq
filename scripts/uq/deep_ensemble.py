@@ -20,21 +20,15 @@ import numpy as np
 import torch
 
 from solar_uq import paths, zoo
+from solar_uq.cli import add_cell
 from solar_uq.intervals import ensemble_metrics
 from solar_uq.metrics import skill_score
 from solar_uq.provenance import provenance, save_json
-from solar_uq.run_select import REPORT_SEEDS
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Deep-ensemble epistemic UQ from seed checkpoints")
-    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
-    p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
-    p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
-    p.add_argument("--seeds", type=int, nargs="+", default=list(REPORT_SEEDS))
-    p.add_argument("--day_threshold", type=float, default=20.0)
+    add_cell(p, ensemble=True)
     args = p.parse_args()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     seeds = sorted(args.seeds)
@@ -63,7 +57,7 @@ def main() -> None:
         "baselines": {"persistence_test": base},
         "final_test": et,
     })
-    print(f"Saved -> {run_dir}")
+    print(f"Saved -> {paths.rel(run_dir)}")
 
 
 if __name__ == "__main__":

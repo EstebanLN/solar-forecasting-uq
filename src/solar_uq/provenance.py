@@ -9,9 +9,12 @@ import json
 import subprocess
 import sys
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from . import paths
+from solar_uq import paths
+
+LOCK = paths.PROJECT_ROOT / "docker" / "requirements.lock.txt"
 
 
 def _git(*args: str) -> str | None:
@@ -31,6 +34,19 @@ _COMMIT, _CHANGED = code_version()
 
 
 _STARTED = datetime.now(timezone.utc)
+
+
+def packages_off_the_lock(lock: Path = LOCK) -> list[str]:
+    """Packages installed here in another version than the lock file, or not installed."""
+    off = []
+    for name, want in (line.split("==") for line in lock.read_text().splitlines() if "==" in line):
+        try:
+            have = version(name)
+        except PackageNotFoundError:
+            have = "missing"
+        if have != want:
+            off.append(f"{name} {have}, not {want}")
+    return off
 
 
 def _peak_gpu_mb() -> int | None:

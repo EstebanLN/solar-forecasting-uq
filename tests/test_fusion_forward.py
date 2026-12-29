@@ -15,9 +15,7 @@ from solar_uq.models.fusion.fusion_graphsage_lstm import FusionGraphSAGE_LSTM
 from solar_uq.models.graphsage_lstm import grid_adjacency
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # TabularProjector
-# ─────────────────────────────────────────────────────────────────────────────
 
 def test_tab_projector_residual():
     """Output shape must match d_emb exactly (needed for residual addition)."""
@@ -29,9 +27,7 @@ def test_tab_projector_residual():
     assert not torch.isnan(out).any(), "NaN in TabularProjector output"
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # FusionResNetLSTM
-# ─────────────────────────────────────────────────────────────────────────────
 
 def test_fusion_resnet_forward():
     """End-to-end forward pass: output is (B,) with no NaNs."""
@@ -62,9 +58,7 @@ def test_fusion_resnet_freeze_encoder():
         assert param.requires_grad, f"tab_proj param {name} should be trainable"
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # FusionGraphSAGE_LSTM
-# ─────────────────────────────────────────────────────────────────────────────
 
 def test_fusion_graphsage_forward():
     """End-to-end forward pass with B=2, L=4, N=64 nodes: output is (B,), no NaNs."""

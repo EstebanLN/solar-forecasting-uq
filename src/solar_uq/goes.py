@@ -30,7 +30,7 @@ SHAPE = (len(CHUNK_ROWS) * CHUNK, len(CHUNK_COLS) * CHUNK)
 FILL = -1
 SLOTS = 144                                 # one full disk every 10 minutes
 
-SITES = {s: (d["latitude"], d["longitude"]) for s, d in STATIONS.items()}
+COORDINATES = {s: (d["latitude"], d["longitude"]) for s, d in STATIONS.items()}
 
 # GOES-R Product User's Guide, volume 5, section 4.2.8
 _H, _A, _B, _LON0 = 35786023.0 + 6378137.0, 6378137.0, 6356752.31414, -75.0
@@ -50,7 +50,7 @@ def latlon_to_pixel(lat, lon) -> tuple:
 
 def site_pixel(site: str) -> tuple[int, int]:
     """(row, col) of the station on the full disk."""
-    r, c = latlon_to_pixel(*SITES[site])
+    r, c = latlon_to_pixel(*COORDINATES[site])
     return round(r), round(c)
 
 

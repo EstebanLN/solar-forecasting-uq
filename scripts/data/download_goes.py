@@ -83,7 +83,7 @@ def _download_day(day: pd.Timestamp, keep: str) -> int:
           "span": np.zeros((n, 2, NB, NC, 2), "i8"), "crc": np.zeros((n, 2, NB, NC), "u4")}
 
     if keep == "sites":
-        win = {s: goes.site_window(s, SITE_SIZE) for s in goes.SITES}
+        win = {s: goes.site_window(s, SITE_SIZE) for s in goes.COORDINATES}
         crops = {s + q: np.full((n, NB, SITE_SIZE, SITE_SIZE), goes.FILL, t)
                  for s in win for q, t in (("", "i2"), ("_dqf", "i1"))}
     else:

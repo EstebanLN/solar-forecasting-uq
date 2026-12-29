@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from solar_uq import paths
+from solar_uq.provenance import packages_off_the_lock
 from solar_uq.run_select import sgld_dir, canonical_run, swag_step_file
 
 spec = importlib.util.spec_from_file_location("run_grid", Path(__file__).resolve().parents[1] / "scripts" / "run_grid.py")
@@ -183,7 +184,7 @@ def test_only_committed_code_makes_results(monkeypatch):
 def test_the_grid_only_runs_in_the_frozen_environment(tmp_path):
     lock = tmp_path / "lock.txt"
     lock.write_text(f"# comment\nnumpy=={np.__version__}\npandas==0.0.1\nnot-a-package==1.0\n")
-    off = grid.packages_off_the_lock(lock)
+    off = packages_off_the_lock(lock)
     assert len(off) == 2 and off[0].startswith("pandas") and "missing" in off[1]
 
 

@@ -40,6 +40,7 @@ The repository accompanies two manuscripts in preparation; see [`CITATION.cff`](
 src/solar_uq/        Package: data, models, training, uncertainty, metrics
   paths.py             where data, runs and results live
   zoo.py               builds any network and its data by name
+  cli.py               the options that name a cell, shared by the scripts
   run_select.py        which run of a cell is the canonical one
   known_defects.py     runs made with code or data later found wrong
 scripts/             Entry points, in pipeline order; all accept --help
@@ -97,6 +98,7 @@ python scripts/data/build_neighbor_pool.py             # only for ConvGraph
 
 ```bash
 python scripts/baselines/reference.py
+python scripts/baselines/sarima_order_search.py        # the order of each site, by validation RMSE
 python scripts/baselines/sarima.py --site elpaso       # and --site uniandes
 ```
 
@@ -121,6 +123,15 @@ Negative control of an image-only network, trained with the images of another da
 
 ```bash
 python scripts/analysis/image_control.py --arch resnet --site elpaso --hours_ahead 1 --seed 42
+```
+
+The two estimators whose correct answer is known in closed form or by construction are checked against it, and
+the step of plain SGLD is screened before its chains run:
+
+```bash
+python scripts/uq/sgld_naive_validation.py       # SGLD and pSGLD on a Bayesian linear regression
+python scripts/uq/variance_net_validation.py     # variance network on a known sigma(x)
+python scripts/uq/sgld_step_screen.py --arch mlp --site elpaso --hours_ahead 6 --seed 42
 ```
 
 **4. Tables and figures.**

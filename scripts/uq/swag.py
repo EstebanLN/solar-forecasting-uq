@@ -33,23 +33,20 @@ import torch
 import torch.nn as nn
 
 from solar_uq import paths, zoo
+from solar_uq.cli import add_cell
 from solar_uq.data import make_loader
 from solar_uq.intervals import coverage, gaussian_crps
 from solar_uq.metrics import metrics_from_arrays, skill_score
+from solar_uq.provenance import provenance, save_json
 from solar_uq.run_select import REPORT_SEEDS, SITES, swag_runs, swag_step_file
 from solar_uq.swag import LRS, SEARCH_SEED, SWAG, bn_update
 from solar_uq.train import collect_predictions, eval_model, seed_everything
-from solar_uq.provenance import provenance, save_json
+
 
 def parse_args():
     p = argparse.ArgumentParser(description="SWAG / MultiSWAG",
                                 formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--arch", required=True, choices=sorted(zoo.ARCHS))
-    p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
-    p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
+    add_cell(p, required=False)
     p.add_argument("--swa_epochs", type=int, default=20, help="constant-LR epochs, one collection each")
     p.add_argument("--swa_lr", type=float, default=None,
                    help="constant SGD learning rate; by default the one --select chose for the architecture and horizon")
@@ -57,10 +54,12 @@ def parse_args():
     p.add_argument("--rank", type=int, default=20, help="columns of the low-rank deviation matrix")
     p.add_argument("--n_samples", type=int, default=30)
     p.add_argument("--scale", type=float, default=1.0, help="covariance factor on top of the 1/2 of Maddox et al. Eq. 1 (1 = their Eq. 1)")
-    p.add_argument("--day_threshold", type=float, default=20.0)
     p.add_argument("--select", action="store_true", help="choose the step of the architecture and horizon")
     p.add_argument("--multi", action="store_true", help="mix the SWAG runs of the three reported seeds")
-    return p.parse_args()
+    a = p.parse_args()
+    if a.site is None and not a.select or a.seed is None and not (a.select or a.multi):
+        p.error("--site and --seed name the run (--select pools the sites and --multi the seeds)")
+    return a
 
 
 def band_metrics(y, mu, sigma, base_rmse_day, thr):
@@ -232,7 +231,7 @@ def main():
           f"cov80/90/95={res['coverage_day']['80']:.3f}/{res['coverage_day']['90']:.3f}/{res['coverage_day']['95']:.3f} "
           f"corr(sigma,|err|)={res['corr_sigma_abs_err_day']:.3f} crps={res['crps_day']:.1f}")
     print(f"  val      cov90={res_val['coverage_day']['90']:.3f} crps={res_val['crps_day']:.1f}")
-    print(f"Saved -> {out}")
+    print(f"Saved -> {paths.rel(out)}")
 
 
 if __name__ == "__main__":

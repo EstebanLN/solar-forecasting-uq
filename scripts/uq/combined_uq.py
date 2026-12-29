@@ -25,22 +25,16 @@ import torch
 
 from solar_uq import paths, zoo
 from solar_uq.metrics import metrics_from_arrays, skill_score
+from solar_uq.cli import add_cell
 from solar_uq.intervals import coverage, sharpness
 from solar_uq.provenance import provenance, save_json
-from solar_uq.run_select import REPORT_SEEDS, variance_run
+from solar_uq.run_select import variance_run
 from solar_uq.variance_net import aleatoric_variance, gamma_params, make_variance_model
 
 
 def main():
     p = argparse.ArgumentParser(description="Combined aleatoric + epistemic predictive band")
-    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
-    p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
-    p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
-    p.add_argument("--day_threshold", type=float, default=20.0)
-    p.add_argument("--seeds", type=int, nargs="+", default=list(REPORT_SEEDS),
-                   help="ensemble members (default: the three seeds every reported number uses)")
+    add_cell(p, ensemble=True)
     args = p.parse_args()
 
     DEV = "cuda" if torch.cuda.is_available() else "cpu"
@@ -118,7 +112,7 @@ def main():
                        "coverage_day_combined": cov_t,
                        "sharpness_day_combined": sharp},
     })
-    print(f"\nSaved -> {run_dir}")
+    print(f"\nSaved -> {paths.rel(run_dir)}")
 
 
 if __name__ == "__main__":

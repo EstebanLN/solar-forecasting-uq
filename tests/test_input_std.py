@@ -1,3 +1,4 @@
+"""The band standardisation travels with the model and is applied once."""
 import torch
 
 from solar_uq.input_std import InputStd

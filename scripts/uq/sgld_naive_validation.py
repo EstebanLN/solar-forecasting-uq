@@ -31,27 +31,27 @@ conditioned (curvature ratio ~10^(2d)), the regime where plain SGLD mixes slowly
 comparison.
 
 Usage:
-    .venv/bin/python scripts/uq/sgld_naive_validation.py                 # defaults: 2500 epochs, 4 chains
-    .venv/bin/python scripts/uq/sgld_naive_validation.py --minibatch 32  # also test stochastic-gradient (true SGLD) mode
-    .venv/bin/python scripts/uq/sgld_naive_validation.py --sampler psgld --col_scale_decades 2 \
-        --prior_precision 0.01 --init posterior --lr 0.01 --compare_lr 0.001 --no-sweep
+    python scripts/uq/sgld_naive_validation.py                 # defaults: 20000 steps, 4 chains
+    python scripts/uq/sgld_naive_validation.py --minibatch 32  # also test stochastic-gradient (true SGLD) mode
+    python scripts/uq/sgld_naive_validation.py --sampler psgld --col_scale_decades 2 \
+        --prior_precision 0.01 --init posterior --lr 0.01 --compare_lr 0.001 --no-sweep --name psgld_illcond
+
+Output: runs/sgld_naive_validation/<name>.json and results/figures/sgld_naive_validation_<name>.png
 """
 from __future__ import annotations
 
 import argparse
-import json
+import sys
 
 import numpy as np
 import torch
 
-import sys
-
 from solar_uq import paths
-from solar_uq.sgld import SGLD  # the SAME optimizer used for the predictive nets
-from solar_uq.mcmc_diag import split_rhat, ess_bulk
+from solar_uq.mcmc_diag import ess_bulk, split_rhat
+from solar_uq.provenance import provenance, save_json
+from solar_uq.sgld import SGLD
 
 
-# ----------------------------------------------------------------------------- experiment
 def _make_data(args):
     rng = np.random.default_rng(args.data_seed)
     N, D = args.n_data, args.n_dim
@@ -243,15 +243,16 @@ def run(args):
         fig.suptitle(f"Naive SGLD validation — {'PASS' if passed else 'FAIL'} "
                      f"(max R-hat {rhat.max():.3f}, min ESS {ess.min():.0f})", fontweight="bold")
         fig.tight_layout()
-        out_png = paths.FIGURES / f"sgld_naive_validation{args.out_suffix}.png"
+        out_png = paths.FIGURES / f"sgld_naive_validation_{args.name or args.sampler}.png"
         out_png.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(out_png, dpi=130, bbox_inches="tight")
-        print(f"[fig] {out_png}")
+        print(f"[fig] {paths.rel(out_png)}")
     except Exception as e:
         print(f"[fig] skipped ({e})")
 
     # ---- summary json ----
     summary = {
+        "provenance": provenance(),
         "model": "bayesian_linear_regression",
         "sampler": args.sampler, "init": args.init, "col_scale_decades": args.col_scale_decades,
         "condition_number": float(np.linalg.cond(H)), "compare": compare,
@@ -268,9 +269,10 @@ def run(args):
         "verdict": {"pass": passed, "ok_rhat": ok_rhat, "ok_mean": ok_mean, "ok_sd": ok_sd},
         "bias_vs_step_sweep": sweep,
     }
-    out_json = paths.RUNS / f"sgld_naive_validation{args.out_suffix}.json"
-    out_json.write_text(json.dumps(summary, indent=2))
-    print(f"[json] {out_json}")
+    out_json = paths.RUNS / "sgld_naive_validation" / f"{args.name or args.sampler}.json"
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    save_json(out_json, summary)
+    print(f"[json] {paths.rel(out_json)}")
     return passed
 
 
@@ -300,7 +302,7 @@ def main():
                    help="chain starts: 3 prior sd from 0, or 3 posterior sd from the posterior mean. pSGLD "
                         "needs the latter: from far out, V is set by the transient gradients, G stays tiny "
                         "and the chain cannot relax before V freezes")
-    p.add_argument("--out_suffix", default="", help="suffix for the json and figure names")
+    p.add_argument("--name", default="", help="name of the output files (default: the sampler)")
     p.add_argument("--data_seed", type=int, default=0)
     p.add_argument("--chain_seed0", type=int, default=100)
     args = p.parse_args()

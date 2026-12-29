@@ -22,7 +22,7 @@ from solar_uq.data import (
 from solar_uq.ground import ground_record
 from solar_uq.input_std import InputStd
 from solar_uq.loaders import FEATURES, FusionGraphSeqDataset, FusionPatchSeqDataset, SurfaceSeqDataset, compute_tab_stats
-from solar_uq.metrics import eval_persistence
+from solar_uq.metrics import DAY_GHI, eval_persistence
 from solar_uq.run_select import canonical_run
 from solar_uq.train import collect_predictions
 
@@ -39,6 +39,8 @@ ARCHS = {                     # name of the family under runs/ -> label in table
 }
 RELOAD_TOLERANCE = 0.5                  # W/m2 between a saved forecast and its repetition on another device
 SURFACE_ONLY = ("surface_only", "surface_mlp")
+FUSIONS = ("fusion_resnet", "fusion_graphsage")
+IMAGE_ONLY = tuple(a for a in ARCHS if a not in SURFACE_ONLY + FUSIONS)
 IN_MEMORY = (*SURFACE_ONLY, "mlp")      # datasets held as tensors: loader workers only slow them down
 
 
@@ -48,7 +50,7 @@ def loader_workers(arch: str) -> int:
 
 
 def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
-               k_neighbors: int = 8, day_threshold: float = 20.0, day_only: bool = False) -> dict:
+               k_neighbors: int = 8, day_threshold: float = DAY_GHI, day_only: bool = False) -> dict:
     """Datasets, input statistics, normaliser and persistence baselines of a cell.
 
     day_only keeps the samples with y >= day_threshold in the three datasets. The normaliser and
@@ -67,7 +69,7 @@ def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
         split = {k: paths.rehearsal_draw(k, m) for k, m in split.items()}
 
     patches, d_tab = paths.patch_dir(site, patch), 0
-    if arch in SURFACE_ONLY or arch.startswith("fusion_"):
+    if arch not in IMAGE_ONLY:
         stats = compute_tab_stats(mans["train"], normalizer, site)
         d_tab = len(FEATURES)
     if arch in SURFACE_ONLY:
@@ -192,7 +194,7 @@ def load_canonical(arch: str, cell: dict, D: dict, patch: int = 16, k_neighbors:
 
 @torch.no_grad()
 def member_test_predictions(arch: str, site: str, hours: int, seeds, patch: int = 16, k_neighbors: int = 8,
-                            day_threshold: float = 20.0, device: str = "cpu", heads=None) -> dict:
+                            day_threshold: float = DAY_GHI, device: str = "cpu", heads=None) -> dict:
     """Test predictions (W/m^2) of the canonical tuned model of each seed, for ensembles.
 
     `heads`, if given, maps a seed to an extra model fed the same inputs (a variance net); its raw

@@ -11,7 +11,7 @@ no worse than `--tol` times the warm-start error; only contained ones are worth
 a full multi-chain run with R-hat/ESS.
 
 Usage:
-    python scripts/uq/sgld_step_screen.py --arch mlp --site uniandes --hours_ahead 6 --epochs 150
+    python scripts/uq/sgld_step_screen.py --arch mlp --site uniandes --hours_ahead 6 --seed 42 --epochs 150
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ import torch.nn as nn
 from torch.utils.data import Subset
 
 from solar_uq import paths, zoo
+from solar_uq.cli import add_cell
 from solar_uq.data import make_loader
 from solar_uq.provenance import provenance
 from solar_uq.sgld import SGLD, likelihood_scale, sampling_mode
@@ -51,12 +52,7 @@ def run_one(model, train_loader, val_loader, normalizer, lr, prior, args, lik_sc
 
 def main():
     p = argparse.ArgumentParser(description="Screen SGLD (prior, step) regimes")
-    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
-    p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
-    p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
+    add_cell(p)
     p.add_argument("--epochs", type=int, default=150)
     p.add_argument("--priors", type=float, nargs="+", default=[1.0, 10.0, 1000.0])
     p.add_argument("--lrs", type=float, nargs="+", default=[1e-7, 1e-8, 1e-9])
@@ -73,7 +69,6 @@ def main():
                    help="0 = use the tuned batch. A screen with the tuned batch (often 16) costs "
                         "n/16 steps per epoch and is NOT cheap; override it to screen quickly. "
                         "Noise accumulates per STEP, so confirm the winner at the tuned batch.")
-    p.add_argument("--day_threshold", type=float, default=20.0)
     args = p.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -131,7 +126,7 @@ def main():
         b = best[0]
         print(f"  best: prior={b['prior_precision']:g} lr={b['sgld_lr']:.1e} "
               f"ratio={b['ratio_vs_warm']:.2f}")
-    print(f"Saved -> {f}")
+    print(f"Saved -> {paths.rel(f)}")
 
 
 if __name__ == "__main__":
