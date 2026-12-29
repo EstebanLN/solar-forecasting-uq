@@ -98,6 +98,7 @@ python scripts/data/build_neighbor_pool.py             # only for ConvGraph
 
 ```bash
 python scripts/baselines/reference.py
+python scripts/baselines/reference_sensitivity.py      # bias of the clear-sky model and rule for erratic days
 python scripts/baselines/sarima_order_search.py        # the order of each site, by validation RMSE
 python scripts/baselines/sarima.py --site elpaso       # and --site uniandes
 ```
