@@ -1,0 +1,89 @@
+{
+  "method": "multiswag",
+  "provenance": {
+    "git_commit": "5bd53530a5565b41b1c2260d4affa37c5c2b46b1",
+    "uncommitted_code": false,
+    "command": [
+      "scripts/uq/swag.py",
+      "--arch",
+      "mlp",
+      "--site",
+      "uniandes",
+      "--hours_ahead",
+      "6",
+      "--multi",
+      "--swa_lr",
+      "3e-3",
+      "--family",
+      "mlp_swag",
+      "--swa_epochs",
+      "20",
+      "--rank",
+      "20",
+      "--n_samples",
+      "30",
+      "--scale",
+      "0.5",
+      "--require_ckpt"
+    ]
+  },
+  "arch": "mlp",
+  "site": "uniandes",
+  "hours_ahead": 6,
+  "seeds": [
+    1,
+    7
+  ],
+  "members": [
+    "uniandes_H36_L24_P16_seed1_20261220_200036",
+    "uniandes_H36_L24_P16_seed7_20261220_200621"
+  ],
+  "protocol": {
+    "swa_epochs": 20,
+    "swa_lr": 0.003,
+    "momentum": 0.9,
+    "rank": 20,
+    "n_samples": 30,
+    "scale": 0.5
+  },
+  "final_val": {
+    "n": 12407,
+    "rmse": 238.98380024722022,
+    "mae": 180.45249463257613,
+    "n_day": 5468,
+    "rmse_day": 278.3732460291678,
+    "mae_day": 216.09769913262053,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.3976899870759856,
+    "sigma_day_mean": 75.43942260742188,
+    "corr_sigma_abs_err_day": 0.07467858514522244,
+    "coverage_day": {
+      "80": 0.263899049012436,
+      "90": 0.3408924652523775,
+      "95": 0.4142282370153621
+    },
+    "crps_day": 181.20038300209123,
+    "sigma_within_day_mean": 40.398101806640625,
+    "sigma_between_day_mean": 61.33150863647461
+  },
+  "final_test": {
+    "n": 12075,
+    "rmse": 254.0801395119238,
+    "mae": 197.00364299087792,
+    "n_day": 5465,
+    "rmse_day": 280.01757136221994,
+    "mae_day": 225.30276257178159,
+    "day_threshold": 20.0,
+    "skill_day_vs_persistence": 0.40538902901163354,
+    "sigma_day_mean": 78.90855407714844,
+    "corr_sigma_abs_err_day": 0.07792693630657413,
+    "coverage_day": {
+      "80": 0.24080512351326624,
+      "90": 0.31344922232387923,
+      "95": 0.3895699908508692
+    },
+    "crps_day": 188.24652455754557,
+    "sigma_within_day_mean": 38.84984588623047,
+    "sigma_between_day_mean": 66.9522476196289
+  }
+}
