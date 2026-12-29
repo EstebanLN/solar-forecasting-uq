@@ -11,6 +11,7 @@ Errors, which stop the results table:
   REHEARSAL   a rehearsal run outside runs/_rehearsal/
   NESTED      a run directory inside another one
   SEED        a run of a seed that is not reported
+  TORCH       runs made with different versions of PyTorch
 
 Warnings, which selection already resolves or that need a look:
   DUPLICATE   several tuned runs for a cell; the one with the lowest validation RMSE_day is used
@@ -27,7 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import numpy as np
 
@@ -38,7 +39,7 @@ from solar_uq.run_select import (
 )
 from solar_uq.zoo import ARCHS
 
-ERRORS = ("UNREADABLE", "DATA", "PROTOCOL", "SAMPLES", "KNOWN", "FOREIGN", "REHEARSAL", "NESTED", "SEED")
+ERRORS = ("UNREADABLE", "DATA", "PROTOCOL", "SAMPLES", "KNOWN", "FOREIGN", "REHEARSAL", "NESTED", "SEED", "TORCH")
 
 
 def protocol_of(s: dict) -> dict | None:
@@ -62,7 +63,7 @@ def protocol_of(s: dict) -> dict | None:
 
 def audit() -> list[tuple[str, str]]:
     found = []
-    protocols, commits = defaultdict(lambda: defaultdict(list)), defaultdict(set)
+    protocols, commits, torch = defaultdict(lambda: defaultdict(list)), defaultdict(set), Counter()
     summaries = [f for f in sorted(paths.RUNS.rglob("summary.json"))
                  if not any(part.startswith("_") for part in f.relative_to(paths.RUNS).parts)]
     for f in summaries:
@@ -87,6 +88,8 @@ def audit() -> list[tuple[str, str]]:
         if (p := protocol_of(s)) is not None:
             protocols[family, s.get("arm")][json.dumps(p, sort_keys=True)].append(name)
         commits[family].add((code["git_commit"] or "unknown")[:7] + ("+uncommitted" if code["uncommitted_code"] else ""))
+        if code.get("torch"):
+            torch[code["torch"]] += 1
         if "source_runs" in s and not is_current(s):
             found.append(("STALE", name))
         for i, left in enumerate(s.get("diagnostics", {}).get("chain_left_solution", [])):
@@ -99,6 +102,8 @@ def audit() -> list[tuple[str, str]]:
     for (family, _), kinds in protocols.items():
         if len(kinds) > 1:
             found.append(("PROTOCOL", f"{family}: " + " | ".join(f"{len(v)} runs with {k}" for k, v in kinds.items())))
+    if len(torch) > 1:
+        found.append(("TORCH", " | ".join(f"{n} runs with {v}" for v, n in torch.items())))
     for family, seen in commits.items():
         if len(seen) > 1 or any("+" in c for c in seen):
             found.append(("CODE", f"{family}: {', '.join(sorted(seen))}"))

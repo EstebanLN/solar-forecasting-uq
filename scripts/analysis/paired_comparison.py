@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 """Does the difference between two forecasts survive other weather? Paired block bootstrap over days.
 
-Two families of comparisons, fixed before seeing any result; Holm's correction inside each:
+Three families of comparisons, fixed before seeing any result; Holm's correction inside each:
 
   fusion_vs_surface   each fusion network against the surface-only network (12 comparisons): what the
                       satellite adds
+  surface_vs_images   the MLP on the surface record against the same MLP on the images (6 comparisons)
   model_vs_cliper     every network against climatology-persistence (one per architecture and cell)
 
 The statistic is the difference in daytime skill, averaged over the seeds both have. Days are resampled in
@@ -51,7 +52,7 @@ def compare(site: str, hours: int, a: pd.DataFrame, b: pd.DataFrame, rng) -> dic
 def main() -> None:
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     rng = np.random.default_rng(20261130)
-    families = {"fusion_vs_surface": [], "model_vs_cliper": []}
+    families = {"fusion_vs_surface": [], "surface_vs_images": [], "model_vs_cliper": []}
     for site in SITES:
         for hours in HOURS:
             models = {arch: model_forecasts(arch, site, hours) for arch in ARCHS}
@@ -62,6 +63,9 @@ def main() -> None:
                 if arch in FUSIONS and not models["surface_only"].empty:
                     families["fusion_vs_surface"].append(
                         dict(model=arch, against="surface_only", **compare(site, hours, f, models["surface_only"], rng)))
+                if arch == "surface_mlp" and not models["mlp"].empty:
+                    families["surface_vs_images"].append(
+                        dict(model=arch, against="mlp", **compare(site, hours, f, models["mlp"], rng)))
                 families["model_vs_cliper"].append(
                     dict(model=arch, against="cliper", **compare(site, hours, f, pd.DataFrame({s: cliper for s in f}), rng)))
     for name, tests in families.items():

@@ -1,3 +1,0 @@
-nvidia-nccl-cu13==2.29.3
-nvidia-cudnn-cu13==9.17.1.4
-nvidia-ml-py==13.590.48

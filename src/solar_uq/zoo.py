@@ -28,6 +28,7 @@ from solar_uq.train import collect_predictions
 
 ARCHS = {                     # name of the family under runs/ -> label in tables and figures
     "surface_only":     "Surface-only LSTM",
+    "surface_mlp":      "Surface-only MLP",                 # FlatMLP on the surface record instead of the images
     "mlp":              "FlatMLP",
     "resnet":           "ResNet-LSTM",
     "graphsage":        "GraphSAGE-LSTM",
@@ -37,7 +38,8 @@ ARCHS = {                     # name of the family under runs/ -> label in table
     "fusion_graphsage": "Fusion GraphSAGE-LSTM",
 }
 RELOAD_TOLERANCE = 0.5                  # W/m2 between a saved forecast and its repetition on another device
-IN_MEMORY = ("surface_only", "mlp")     # datasets held as tensors: loader workers only slow them down
+SURFACE_ONLY = ("surface_only", "surface_mlp")
+IN_MEMORY = (*SURFACE_ONLY, "mlp")      # datasets held as tensors: loader workers only slow them down
 
 
 def loader_workers(arch: str) -> int:
@@ -65,10 +67,10 @@ def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
         split = {k: paths.rehearsal_draw(k, m) for k, m in split.items()}
 
     patches, d_tab = paths.patch_dir(site, patch), 0
-    if arch == "surface_only" or arch.startswith("fusion_"):
+    if arch in SURFACE_ONLY or arch.startswith("fusion_"):
         stats = compute_tab_stats(mans["train"], normalizer, site)
         d_tab = len(FEATURES)
-    if arch == "surface_only":
+    if arch in SURFACE_ONLY:
         mk = lambda k, m: SurfaceSeqDataset(m, normalizer, site, stats)
     elif arch == "fusion_resnet":
         mk = lambda k, m: FusionPatchSeqDataset(m, patches, normalizer, site, stats)
@@ -105,7 +107,7 @@ def build_model(arch: str, bp: dict, patch: int, L: int, d_tab: int = 0,
     that is going to load a checkpoint takes them from it.
     """
     model = _bare_model(arch, bp, patch, L, d_tab, k_neighbors)
-    return model if arch == "surface_only" else InputStd(model, bands)
+    return model if arch in SURFACE_ONLY else InputStd(model, bands)
 
 
 def _bare_model(arch: str, bp: dict, patch: int, L: int, d_tab: int, k_neighbors: int) -> torch.nn.Module:
@@ -113,9 +115,9 @@ def _bare_model(arch: str, bp: dict, patch: int, L: int, d_tab: int, k_neighbors
         from solar_uq.models.surface_only_lstm import SurfaceOnlyLSTM
         return SurfaceOnlyLSTM(d_tab=d_tab, emb_dim=bp["emb_dim"], hidden_t=bp["hidden_t"],
                                n_lstm_layers=bp["n_lstm_layers"], dropout=bp["dropout"])
-    if arch == "mlp":
+    if arch in ("mlp", "surface_mlp"):
         from solar_uq.models.mlp import FlatMLP
-        return FlatMLP(L=L, C=16, n_layers=bp["n_layers"], hidden_dim=bp["hidden_dim"],
+        return FlatMLP(L=L, C=d_tab if arch == "surface_mlp" else 16, n_layers=bp["n_layers"], hidden_dim=bp["hidden_dim"],
                        dropout=bp.get("dropout", 0.0))
     if arch in ("resnet", "fusion_resnet"):
         kw = dict(in_ch=16, base=bp["base"], emb_dim=bp["emb_dim"], hidden_t=bp["hidden_t"],

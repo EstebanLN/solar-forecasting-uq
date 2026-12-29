@@ -50,6 +50,7 @@ def save_json(f: Path, content: dict) -> None:
 
 
 def provenance() -> dict:
+    torch = sys.modules.get("torch")
     return {
         "git_commit": _COMMIT,
         "uncommitted_code": None if _CHANGED is None else bool(_CHANGED),
@@ -57,5 +58,6 @@ def provenance() -> dict:
         "written_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "elapsed_s": round((datetime.now(timezone.utc) - _STARTED).total_seconds()),
         "peak_gpu_mb": _peak_gpu_mb(),
+        "torch": torch and str(torch.__version__),
         "command": [paths.rel(a) if a.startswith(str(paths.PROJECT_ROOT)) else a for a in sys.argv],
     }

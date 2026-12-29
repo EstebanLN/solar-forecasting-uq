@@ -12,13 +12,12 @@ import sys
 from pathlib import Path
 
 EXPECTED = {
-    "torch": "2.11.0.dev20260206+cu130",
-    "torchvision": "0.26.0.dev20260206+cu130",
+    "torch": "2.14.1+cu130",
     "optuna": None,
     "numpy": None,
     "pandas": None,
-    "xarray": None,
-    "netCDF4": None,
+    "h5py": None,
+    "statsmodels": None,
 }
 
 

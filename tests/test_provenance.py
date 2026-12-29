@@ -28,7 +28,7 @@ def test_summaries_appear_complete(tmp_path):
 
 
 def test_provenance_fields():
-    assert set(provenance()) == {"git_commit", "uncommitted_code", "rehearsal", "written_utc", "elapsed_s", "peak_gpu_mb", "command"}
+    assert set(provenance()) == {"git_commit", "uncommitted_code", "rehearsal", "written_utc", "elapsed_s", "peak_gpu_mb", "torch", "command"}
 
 
 def test_known_defects_match_by_family_site_and_date():

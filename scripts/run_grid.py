@@ -26,7 +26,9 @@ counts as failed. The grid only runs committed code and stops launching if the c
 no two runs of a grid come from different versions. Models that read their data from memory run on the CPU with
 --cpu_jobs. `touch logs/STOP_QUEUES` ends the grid once the running jobs finish. Run one grid per
 machine, each with its own architectures: every stage of an architecture needs the checkpoints of the
-first one. The fixed-graph GraphSAGE is an ablation of the point forecasts and is only tuned.
+first one. The fixed-graph GraphSAGE and the surface-only MLP are contrasts of the point forecasts and are
+only tuned. The installed packages must be those of docker/requirements.lock.txt, so that two machines run
+the same software.
 """
 from __future__ import annotations
 
@@ -38,6 +40,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Callable
 
@@ -55,7 +58,7 @@ from solar_uq.run_select import (  # noqa: E402
 from solar_uq.swag import LRS, SEARCH_SEED  # noqa: E402
 
 STAGES = ("tune", "variance", "ensemble", "combined", "dropout", "swag", "lottery", "sgld")
-ABLATION_ARCHS = ("graphsage_fixed",)      # point forecasts only: compared with its tuned twin, no uncertainty
+POINT_ARCHS = ("graphsage_fixed", "surface_mlp")     # each is the contrast of another network: point forecasts only
 LOTTERY_ROUNDS = 10
 N_CHAINS = 4
 SGLD_ARMS = {
@@ -112,7 +115,7 @@ def build_jobs(archs, stages, sites, hours, seeds, arms) -> list[Job]:
                         done, ready, light))
 
     for stage in (s for s in STAGES if s in stages):
-        for arch in (a for a in archs if stage == "tune" or a not in ABLATION_ARCHS):
+        for arch in (a for a in archs if stage == "tune" or a not in POINT_ARCHS):
             for h in hours:
                 if stage == "swag":
                     _swag_jobs(job, arch, h, sites, seeds)
@@ -298,11 +301,26 @@ def collect(job: Job) -> None:
     say(f"FAIL  {job.name} rc={rc} after {took:.0f} min, attempt {job.attempts} of {MAX_ATTEMPTS}: see its log")
 
 
+def packages_off_the_lock(lock: Path) -> list[str]:
+    """Packages installed here in another version than the lock file, or not installed."""
+    off = []
+    for name, want in (line.split("==") for line in lock.read_text().splitlines() if "==" in line):
+        try:
+            have = version(name)
+        except PackageNotFoundError:
+            have = "missing"
+        if have != want:
+            off.append(f"{name} {have}, not {want}")
+    return off
+
+
 def run(jobs: list[Job], a) -> None:
     import fcntl
     commit, changed = code_version()
     if changed and not paths.REHEARSAL:
         raise SystemExit(f"there is uncommitted code: results must name the commit that made them\n{changed}")
+    if off := packages_off_the_lock(paths.PROJECT_ROOT / "docker" / "requirements.lock.txt"):
+        raise SystemExit("this is not the environment of docker/requirements.lock.txt:\n" + "\n".join(off))
     logs = paths.PROJECT_ROOT / "logs"
     logs.mkdir(exist_ok=True)
     lock = open(logs / "grid.lock", "w")

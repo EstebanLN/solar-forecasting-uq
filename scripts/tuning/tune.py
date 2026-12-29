@@ -34,7 +34,7 @@ FREQ_MIN = 10
 OUT_OF_MEMORY = 75
 SEARCH = dict(epochs=20, patience=6)
 REFIT = dict(epochs=30, patience=8)
-# The surface-only reference trains in seconds, so it gets the longest schedule in both stages: a
+# The surface-only references train in seconds, so they get the longest schedule in both stages: a
 # reference must not lose for lack of training.
 SURFACE = dict(epochs=60, patience=8)
 # The same rates for every architecture, and never zero: a network without dropout has no Monte Carlo
@@ -121,7 +121,8 @@ def with_surface_branch(space):
 
 
 SPACES = {
-    "surface_only": space_surface, "mlp": space_mlp, "resnet": space_resnet, "graphsage": space_graphsage,
+    "surface_only": space_surface, "surface_mlp": space_mlp, "mlp": space_mlp,
+    "resnet": space_resnet, "graphsage": space_graphsage,
     "graphsage_fixed": space_graphsage_fixed, "convgraph": space_convgraph,
     "fusion_resnet": with_surface_branch(space_resnet), "fusion_graphsage": with_surface_branch(space_graphsage),
 }
@@ -144,7 +145,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     a = parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    search, refit = (SURFACE, SURFACE) if a.arch == "surface_only" else (SEARCH, REFIT)
+    search, refit = (SURFACE, SURFACE) if a.arch in zoo.SURFACE_ONLY else (SEARCH, REFIT)
     if paths.REHEARSAL:
         search = refit = dict(epochs=2, patience=2)
 

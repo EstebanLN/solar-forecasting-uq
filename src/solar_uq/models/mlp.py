@@ -1,4 +1,4 @@
-"""MLP baseline: spatial-average-pool each patch frame, then fully-connected network."""
+"""The same fully-connected network over the per-frame mean of the patches or over the surface record."""
 from __future__ import annotations
 
 import torch
@@ -7,8 +7,8 @@ import torch.nn as nn
 
 class FlatMLP(nn.Module):
     """
-    Input : (B, L, C, P, P) from PatchSeqDataset
-    Steps : spatial mean-pool → (B, L, C), flatten → (B, L*C), MLP → (B,)
+    Input : (B, L, C, P, P) patches, averaged over their pixels, or (B, L, C) surface features
+    Steps : flatten → (B, L*C), MLP → (B,)
     """
 
     def __init__(
@@ -30,7 +30,7 @@ class FlatMLP(nn.Module):
         self.net = nn.Sequential(*layers)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: (B, L, C, P, P)
-        x = x.mean(dim=(-2, -1))        # (B, L, C) — spatial avg pool
+        if x.dim() == 5:
+            x = x.mean(dim=(-2, -1))    # (B, L, C) — spatial avg pool
         x = x.reshape(x.shape[0], -1)   # (B, L*C)
         return self.net(x).squeeze(-1)  # (B,)

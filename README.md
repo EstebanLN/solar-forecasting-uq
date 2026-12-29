@@ -10,7 +10,9 @@ Every network goes through the same tuning protocol and is scored on the same te
 |-------|----------|
 | Satellite | FlatMLP, ResNet-LSTM, GraphSAGE-LSTM (tuned and fixed graph), ConvGraph-LSTM (central patch by convolution, neighbouring tiles as graph nodes) |
 | Satellite and surface | Fusion ResNet-LSTM, Fusion GraphSAGE-LSTM |
-| Surface | Surface-only LSTM, the ablation that tells what the satellite adds |
+| Surface | Surface-only LSTM, the ablation that tells what the satellite adds; surface-only MLP, FlatMLP on the surface record |
+
+The surface record includes the hour and the day of year. The networks that read only images are not given either.
 
 They are measured against persistence, climatology-persistence (CLIPER) and a causal SARIMA, and their
 bands against a persistence ensemble and dressed CLIPER. Epistemic uncertainty is estimated with deep
@@ -61,14 +63,14 @@ data/                Not in git
 git clone https://github.com/EstebanLN/solar-forecasting-uq.git
 cd solar-forecasting-uq
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cu130   # the build for your CUDA version
+pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130   # the build for your CUDA version
 pip install -e ".[dev]"
 python -m pytest -q tests/
 ```
 
 The exact environment of the experiments is frozen in
-[`docker/requirements.lock.txt`](docker/requirements.lock.txt) and reproduced by the image in
-[`docker/`](docker/).
+[`docker/requirements.lock.txt`](docker/requirements.lock.txt), the same on every machine that ran them, and
+reproduced by the image in [`docker/`](docker/).
 
 ## Data
 

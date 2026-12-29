@@ -1,5 +1,5 @@
 # Only code and the frozen requirements go into the image; data, runs and logs are
-# mounted at run time. docker/wheelhouse is read through a build-time bind mount.
+# mounted at run time.
 .git
 .venv
 data

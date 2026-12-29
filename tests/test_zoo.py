@@ -11,6 +11,7 @@ BANDS = {"mean": [0.0] * 16, "std": [1.0] * 16}
 BP = {
     "surface_only": dict(emb_dim=16, hidden_t=16, n_lstm_layers=2, dropout=0.1),
     "mlp": dict(n_layers=2, hidden_dim=32, dropout=0.1),
+    "surface_mlp": dict(n_layers=2, hidden_dim=32, dropout=0.1),
     "resnet": dict(base=8, emb_dim=16, hidden_t=16, dropout=0.1, n_lstm_layers=2),
     "graphsage": dict(hidden_g=16, n_sage_layers=2, hidden_t=16, n_lstm_layers=2,
                       dropout_head=0.1, concat_agg=True, k_neighbors=4),
@@ -25,7 +26,7 @@ B, L = 3, 3
 
 def feed(arch):
     sat, graph, tab = torch.randn(B, L, 16, 16, 16), torch.randn(B, L, 256, 16), torch.randn(B, L, 9)
-    return {"surface_only": (tab,), "mlp": (sat,), "resnet": (sat,), "graphsage": (graph,), "graphsage_fixed": (graph,),
+    return {"surface_only": (tab,), "surface_mlp": (tab,), "mlp": (sat,), "resnet": (sat,), "graphsage": (graph,), "graphsage_fixed": (graph,),
             "convgraph": (sat, torch.randn(B, L, 8, 16, 16, 16), torch.randn(B, L, 8, 2)),
             "fusion_resnet": (sat, tab), "fusion_graphsage": (graph, tab)}[arch]
 
@@ -97,3 +98,9 @@ def test_convgraph_sees_where_its_tiles_are():
     order = torch.randperm(8)
     assert torch.allclose(m(centre, tiles, pos), m(centre, tiles[:, :, order], pos[:, :, order]), atol=1e-5)
     assert not torch.allclose(m(centre, tiles, pos), m(centre, tiles, -pos), atol=1e-5)
+
+
+def test_the_two_mlps_differ_only_in_their_input():
+    images, surface = build("mlp").inner.net, build("surface_mlp").net
+    assert (images[0].in_features, surface[0].in_features) == (L * 16, L * 9)
+    assert [str(m) for m in images[1:]] == [str(m) for m in surface[1:]]

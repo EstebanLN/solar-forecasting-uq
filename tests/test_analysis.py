@@ -13,7 +13,7 @@ from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES
 
 ROOT = Path(__file__).resolve().parents[1]
 N_DAYS, SIGMA_EPI, SIGMA_A = 60, 30.0, 40.0
-ERRORS = {"surface_only": 80.0, "fusion_resnet": 50.0}          # daytime RMSE built into each network
+ERRORS = {"surface_only": 80.0, "surface_mlp": 60.0, "mlp": 70.0, "fusion_resnet": 50.0}          # daytime RMSE built into each network
 
 
 def load(relative):
@@ -88,6 +88,7 @@ def test_a_clean_grid_passes_the_audit(grid):
     ("PROTOCOL", lambda s: s["optuna"].update(n_trials=50)),
     ("FOREIGN", lambda s: s.update(ckpt="/home/someone/runs/x.pt")),
     ("SEED", lambda s: s.update(seed=13)),
+    ("TORCH", lambda s: s["provenance"].update(torch="2.11.0.dev20260206+cu130")),
 ])
 def test_the_audit_sees_each_defect(grid, tag, change):
     f = next(iter(sorted((paths.RUNS / "surface_only").glob("uniandes*/summary.json"))))
@@ -131,6 +132,8 @@ def test_paired_comparison(grid):
     out = json.loads((paths.RUNS / "paired_comparison" / "summary.json").read_text())
     fusion = out["fusion_vs_surface"]
     assert len(fusion) == 6 and all(t["difference"] == pytest.approx(0.3) and t["p_holm"] < 0.01 for t in fusion)
+    inputs = out["surface_vs_images"]
+    assert len(inputs) == 6 and all(t["difference"] == pytest.approx(0.1) for t in inputs)
     ties = [t for t in out["model_vs_cliper"] if t["model"] == "surface_only"]            # both at 80 W/m2
     assert len(ties) == 6 and all(abs(t["difference"]) < 1e-9 for t in ties)
 

@@ -38,6 +38,7 @@ MODEL = {
     "Fusion ResNet-LSTM": OKABE_ITO["purple"],
     "Fusion GraphSAGE-LSTM": OKABE_ITO["yellow"],      # draw with an INK edge: yellow is faint on white
     "Surface-only LSTM": OKABE_ITO["black"],
+    "Surface-only MLP": "#666666",
 }
 
 METHOD = {"Deep ensemble": OKABE_ITO["blue"], "MultiSWAG": OKABE_ITO["green"],

@@ -180,6 +180,13 @@ def test_only_committed_code_makes_results(monkeypatch):
         grid.run([], argparse.Namespace())
 
 
-def test_the_ablation_is_only_tuned():
-    jobs = grid.build_jobs(["graphsage_fixed", "graphsage"], ["tune", "variance", "swag"], ["elpaso"], [1], SEEDS, [])
-    assert {j.stage for j in jobs if j.arch == "graphsage_fixed"} == {"tune"}
+def test_the_grid_only_runs_in_the_frozen_environment(tmp_path):
+    lock = tmp_path / "lock.txt"
+    lock.write_text(f"# comment\nnumpy=={np.__version__}\npandas==0.0.1\nnot-a-package==1.0\n")
+    off = grid.packages_off_the_lock(lock)
+    assert len(off) == 2 and off[0].startswith("pandas") and "missing" in off[1]
+
+
+def test_the_contrasts_are_only_tuned():
+    jobs = grid.build_jobs(["graphsage_fixed", "surface_mlp", "graphsage"], ["tune", "variance", "swag"], ["elpaso"], [1], SEEDS, [])
+    assert {j.stage for j in jobs if j.arch in ("graphsage_fixed", "surface_mlp")} == {"tune"}
