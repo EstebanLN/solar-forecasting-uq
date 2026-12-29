@@ -60,7 +60,7 @@ def main() -> None:
                        args.day_threshold)
     model = zoo.load_canonical(args.arch, cell, D, args.patch, args.k_neighbors, dev)
     n_drop = enable_mc_dropout(model)
-    loader = make_loader(D["test"], 64, shuffle=False, num_workers=0, seed=0, device=dev)
+    loader = make_loader(D["test"], 64, shuffle=False, num_workers=zoo.loader_workers(args.arch, training=False), seed=0, device=dev)
     print(f"MC DROPOUT | {args.arch} {args.site} h{args.hours_ahead} s{args.seed} | {cell['run_dir'].name} | "
           f"dropout={zoo.tuned_dropout(bp)} in {n_drop} modules | T={args.n_passes}", flush=True)
 

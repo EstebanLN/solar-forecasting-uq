@@ -18,7 +18,6 @@ import pandas as pd
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from solar_uq.goes import to_physical
 
 @dataclass
 class TargetNormalizer:
@@ -140,15 +139,21 @@ class NeighborPool:
     def __getstate__(self):
         return {**self.__dict__, "_array": None}
 
-    def draw(self, frame: int, k: int, rng=np.random) -> tuple[np.ndarray, np.ndarray]:
-        """(k, 16, P, P) values and (k, 2) positions of k tiles chosen at random among those with data."""
+    def draw(self, frames: np.ndarray, k: int, fixed: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """k tiles per frame, at random among those with data: (L, k, 16, P, P) int16 counts, the (L, 2, 16)
+        scale and offset that turn them into physical values, and (L, k, 2) positions.
+
+        With fixed, the tiles of a frame depend on its number alone.
+        """
         if self._array is None:
             self._array = np.load(self.root / "pool.npy", mmap_mode="r")
-        h, slot = divmod(int(frame), 6)
-        have = np.flatnonzero(self.valid[h, slot])
-        pick = rng.choice(have, size=k, replace=len(have) < k)
-        scale, offset = self.calibration[h, slot]
-        return to_physical(self._array[h, slot][pick], scale, offset), self.position[pick]
+        hour, slot = np.divmod(frames, 6)
+        picks = []
+        for f, valid in zip(frames, self.valid[hour, slot]):
+            have, rng = np.flatnonzero(valid), np.random.default_rng(f) if fixed else np.random
+            picks.append(rng.choice(have, size=k, replace=len(have) < k))
+        picks = np.stack(picks)
+        return self._array[hour[:, None], slot[:, None], picks], self.calibration[hour, slot], self.position[picks]
 
 
 # ---------------------------------------------------------------------------
@@ -199,12 +204,15 @@ class NeighborPoolDataset(PatchSeqDataset):
 
     Returns:
         center_seq : FloatTensor (L, C=16, P, P)    — the station's window, per frame
-        neigh_seq  : FloatTensor (L, K, C=16, P, P) — K tiles drawn at random per frame
+        neigh_seq  : ShortTensor (L, K, C=16, P, P) — counts of K tiles drawn at random per frame
+        calibration: FloatTensor (L, 2, C=16)       — scale and offset of each frame
         pos_seq    : FloatTensor (L, K, 2)          — (south, east) position of each tile, in [-1, 1]
         y          : FloatTensor scalar, normalized
 
     In training the draw is new every time a sample is seen (stochastic graph). With fixed_draw, for
     validation and test, each frame always gets the same tiles, so a forecast can be repeated.
+    The tiles travel as the stored counts, half the size of their values, and solar_uq.input_std converts
+    them on the device of the model: moving them is what limits the speed of the training.
     """
     def __init__(self, manifest: pd.DataFrame, patches_root: Path, pool_root: Path,
                  normalizer: TargetNormalizer, k_neighbors: int = 8, fixed_draw: bool = False):
@@ -216,9 +224,7 @@ class NeighborPoolDataset(PatchSeqDataset):
 
     def __getitem__(self, i: int):
         x, y = super().__getitem__(i)
-        tiles, position = zip(*(self.pool.draw(f, self.k, np.random.default_rng(f) if self.fixed_draw else np.random)
-                                for f in self.frames[i]))
-        return x, torch.from_numpy(np.stack(tiles)), torch.from_numpy(np.stack(position)), y
+        return x, *map(torch.from_numpy, self.pool.draw(self.frames[i], self.k, self.fixed_draw)), y
 
 
 class PatchMeanDataset(Dataset):

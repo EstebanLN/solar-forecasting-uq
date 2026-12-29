@@ -44,9 +44,15 @@ IMAGE_ONLY = tuple(a for a in ARCHS if a not in SURFACE_ONLY + FUSIONS)
 IN_MEMORY = (*SURFACE_ONLY, "mlp")      # datasets held as tensors: loader workers only slow them down
 
 
-def loader_workers(arch: str) -> int:
-    """One number for every tool: the training draws of the ConvGraph tiles depend on it."""
-    return 0 if arch in IN_MEMORY else 2
+def loader_workers(arch: str, training: bool = True) -> int:
+    """One number for every tool: the training draws of the ConvGraph tiles depend on it.
+
+    ConvGraph reads nine windows per image, and with fewer processes the card waits for them. For the other
+    networks validation is a small part of an epoch, and each process costs about 0.7 GB of RAM.
+    """
+    if arch == "convgraph":
+        return 6 if training else 4
+    return 2 if training and arch not in IN_MEMORY else 0
 
 
 def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
@@ -201,7 +207,7 @@ def member_test_predictions(arch: str, site: str, hours: int, seeds, patch: int 
     outputs are returned too.
     """
     D = build_data(arch, site, hours, 0, patch, k_neighbors, day_threshold)
-    loader = make_loader(D["test"], 64, shuffle=False, num_workers=0, seed=0, device=device)
+    loader = make_loader(D["test"], 64, shuffle=False, num_workers=loader_workers(arch, training=False), seed=0, device=device)
     out = dict(y=None, mu={}, raw={}, cells={}, persistence_test=D["baseline_test"], L=D["L"], normalizer=D["normalizer"])
     for s in seeds:
         cell = canonical_run(arch, site, hours, s)

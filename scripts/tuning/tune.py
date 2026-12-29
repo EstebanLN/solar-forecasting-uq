@@ -152,8 +152,8 @@ def main() -> None:
 
     def fit(bp: dict, schedule: dict, trial=None) -> dict:
         train = make_loader(D["train"], bp["batch_size"], shuffle=True, num_workers=zoo.loader_workers(a.arch), seed=a.seed, device=device)
-        # Validation is a small part of an epoch and each extra worker costs about 0.7 GB of RAM.
-        val = make_loader(D["val"], bp["batch_size"], shuffle=False, num_workers=0, seed=a.seed, device=device)
+        val = make_loader(D["val"], bp["batch_size"], shuffle=False, num_workers=zoo.loader_workers(a.arch, training=False),
+                          seed=a.seed, device=device)
         model = zoo.build_model(a.arch, bp, a.patch, L, D["d_tab"], a.k_neighbors, D["bands"]).to(device)
         return train_one_model(model, train, val, norm, lr=bp["lr"], weight_decay=bp["weight_decay"],
                                l1_reg=bp.get("l1_reg", 0.0), use_amp=device == "cuda",
@@ -224,7 +224,8 @@ def main() -> None:
                              y_std_train=norm.std)}, ckpt)
     final = {}
     for split in ("val", "test"):
-        loader = make_loader(D[split], 64, shuffle=False, num_workers=0, seed=a.seed, device=device)
+        loader = make_loader(D[split], 64, shuffle=False, num_workers=zoo.loader_workers(a.arch, training=False),
+                             seed=a.seed, device=device)
         y, yhat = collect_predictions(model, loader, norm, device)
         np.savez_compressed(run_dir / f"{split}_pred.npz", t=D["origins"][split].tz_localize(None).to_numpy(),
                             y=y, yhat=yhat)

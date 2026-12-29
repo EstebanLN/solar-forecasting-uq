@@ -508,10 +508,12 @@ def main():
     batch_size = int(best_params["batch_size"])
     train_loader = make_loader(train_ds, batch_size, shuffle=True, num_workers=zoo.loader_workers(args.arch),
                                seed=args.seed, device=device)
-    val_loader = make_loader(val_ds, batch_size, shuffle=False, num_workers=0, seed=args.seed, device=device)
+    val_loader = make_loader(val_ds, batch_size, shuffle=False, num_workers=zoo.loader_workers(args.arch, training=False),
+                             seed=args.seed, device=device)
     pred_loaders = None
     if args.save_predictions > 0:
-        pred_loaders = {k: make_loader(ds, 256, shuffle=False, num_workers=0, seed=args.seed, device=device)
+        pred_loaders = {k: make_loader(ds, 256, shuffle=False, num_workers=zoo.loader_workers(args.arch, training=False),
+                                       seed=args.seed, device=device)
                         for k, ds in (("val", val_ds), ("test", test_ds))}
 
     day = np.flatnonzero(normalizer.denormalize(np.asarray(val_ds.y)) >= args.day_threshold)

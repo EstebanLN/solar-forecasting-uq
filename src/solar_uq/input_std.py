@@ -13,7 +13,8 @@ class InputStd(torch.nn.Module):
 
     The satellite input comes as patches (B, L, C, H, W) or, for the graph models, as pixel
     nodes (B, L, N, C) with the bands last. ConvGraph's neighbour patches (B, L, K, C, H, W)
-    carry the same bands and get the same statistics. Every other input (the surface features of
+    carry the same bands and get the same statistics; they come as int16 counts followed by their
+    calibration (B, L, 2, C), and are converted here to physical units. Every other input (the surface features of
     the fusion models, the tile positions of ConvGraph) passes through unchanged.
 
     Without ``bands`` the statistics are NaN until a checkpoint fills them in: a model that was
@@ -35,4 +36,8 @@ class InputStd(torch.nn.Module):
         return (t - self.mu.flatten()) / self.sd.flatten()          # nodes (B, L, N, C)
 
     def forward(self, x, *rest):
+        if rest and rest[0].dtype == torch.int16:                   # ConvGraph's tiles, as counts (B, L, K, C, H, W)
+            counts, calibration, *rest = rest
+            scale, offset = calibration[:, :, :, None, :, None, None].unbind(2)
+            rest = counts.float() * scale + offset, *rest
         return self.inner(self._std(x), *[self._std(r) if r.dim() == 6 else r for r in rest])

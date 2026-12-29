@@ -72,8 +72,8 @@ def main() -> None:
     seed_everything(args.seed)
     bs = int(bp.get("batch_size", 32))
     tl = make_loader(ds["train"], bs, shuffle=True, num_workers=zoo.loader_workers(args.arch), seed=args.seed, device=dev)
-    vl = make_loader(ds["val"], bs, shuffle=False, num_workers=0, seed=args.seed, device=dev)
-    te = make_loader(ds["test"], bs, shuffle=False, num_workers=0, seed=args.seed, device=dev)
+    vl = make_loader(ds["val"], bs, shuffle=False, num_workers=zoo.loader_workers(args.arch, training=False), seed=args.seed, device=dev)
+    te = make_loader(ds["test"], bs, shuffle=False, num_workers=zoo.loader_workers(args.arch, training=False), seed=args.seed, device=dev)
 
     mean_model = zoo.load_canonical(args.arch, cell, D, args.patch, args.k_neighbors, dev)
     for q in mean_model.parameters():

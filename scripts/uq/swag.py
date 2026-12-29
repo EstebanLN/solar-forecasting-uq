@@ -156,8 +156,8 @@ def main():
     norm, L = D["normalizer"], D["L"]
     bs = bp["batch_size"]
     tl = make_loader(D["train"], bs, shuffle=True, num_workers=zoo.loader_workers(args.arch), seed=args.seed, device=dev)
-    vl = make_loader(D["val"], bs, shuffle=False, num_workers=0, seed=args.seed, device=dev)
-    te = make_loader(D["test"], bs, shuffle=False, num_workers=0, seed=args.seed, device=dev)
+    vl = make_loader(D["val"], bs, shuffle=False, num_workers=zoo.loader_workers(args.arch, training=False), seed=args.seed, device=dev)
+    te = make_loader(D["test"], bs, shuffle=False, num_workers=zoo.loader_workers(args.arch, training=False), seed=args.seed, device=dev)
     model = zoo.load_canonical(args.arch, cell, D, args.patch, args.k_neighbors, dev)
     print(f"\nSWAG | {args.arch} {args.site} h{args.hours_ahead} seed{args.seed} dev={dev} "
           f"| from {cell['run_dir'].name}")

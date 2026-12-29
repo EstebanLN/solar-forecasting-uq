@@ -84,7 +84,7 @@ def main():
         train = Subset(train, rng.choice(len(train), min(args.subsample_train, len(train)), replace=False))
     bs = args.batch_size or bp["batch_size"]
     train_loader = make_loader(train, bs, shuffle=True, num_workers=zoo.loader_workers(args.arch), seed=args.seed, device=dev)
-    val_loader = make_loader(D["val"], bs, shuffle=False, num_workers=0, seed=args.seed, device=dev)
+    val_loader = make_loader(D["val"], bs, shuffle=False, num_workers=zoo.loader_workers(args.arch, training=False), seed=args.seed, device=dev)
 
     def tuned():
         return zoo.load_canonical(args.arch, cell, D, args.patch, args.k_neighbors, dev)

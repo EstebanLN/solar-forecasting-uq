@@ -16,6 +16,7 @@ import torch
 
 from solar_uq import data as D
 from solar_uq import goes, ground, paths
+from solar_uq.input_std import InputStd
 from solar_uq.loaders import FusionGraphSeqDataset, FusionPatchSeqDataset, SurfaceSeqDataset, compute_tab_stats
 
 SITE = "elpaso"
@@ -168,7 +169,8 @@ def test_neighbour_tiles_come_from_their_offset_and_never_from_missing_data(arch
     assert len(pool.tiles) == 48 and (0, 0) not in pool.tiles
     np.random.seed(0)
     for frame, tiles in ((50, 48), (NO_TILE, 47)):
-        values, position = pool.draw(frame, tiles)
+        counts, (scale, offset), position = (x[0] for x in pool.draw(np.array([frame]), tiles))
+        values = goes.to_physical(counts, scale, offset)
         got = {x.tobytes() for x in values}
         want = {expected(archive[frame], rows.start + r, cols.start + c).astype(np.float32).tobytes(): (r, c)
                 for r, c in pool.tiles}
@@ -177,15 +179,26 @@ def test_neighbour_tiles_come_from_their_offset_and_never_from_missing_data(arch
         assert {want.get(g) for g in got} == set(pool.tiles) - ({(-48, -48)} if frame == NO_TILE else set())
 
 
-def test_convgraph_centre_is_the_patch_the_other_models_read(manifest):
+class Echo(torch.nn.Module):
+    def forward(self, *xs):
+        return xs
+
+
+def test_convgraph_reads_the_centre_of_the_other_models_and_the_physical_value_of_its_tiles(manifest):
     norm = D.TargetNormalizer(0.0, 1.0)
     ds = D.NeighborPoolDataset(manifest, paths.patch_dir(SITE, P), paths.neighbor_pool_dir(SITE), norm)
-    centre, tiles, position, _ = ds[3]
+    centre, tiles, calibration, position, _ = ds[3]
     assert torch.equal(centre, D.PatchSeqDataset(manifest, paths.patch_dir(SITE, P), norm)[3][0])
-    assert tiles.shape == (24, 8, 16, P, P) and tiles.dtype == position.dtype == torch.float32
+    assert tiles.shape == (24, 8, 16, P, P) and tiles.dtype == torch.int16 and position.dtype == torch.float32
+    model = InputStd(Echo(), dict(mean=[0.5] * 16, std=[2.0] * 16))
+    values = goes.to_physical(tiles.numpy(), *(c[:, None] for c in calibration.numpy().swapaxes(0, 1)))
+    seen = model(centre[None], tiles[None], calibration[None], position[None])
+    assert len(seen) == 3 and torch.equal(seen[1][0], (torch.from_numpy(values) - 0.5) / 2.0)
     assert not torch.equal(ds[3][1], tiles)         # training draws again
     ds = D.NeighborPoolDataset(manifest, paths.patch_dir(SITE, P), paths.neighbor_pool_dir(SITE), norm, fixed_draw=True)
-    assert torch.equal(ds[3][1], ds[3][1]) and torch.equal(ds[3][2][1], ds[4][2][0])    # one draw per frame
+    assert torch.equal(ds[3][1], ds[3][1]) and torch.equal(ds[3][3][1], ds[4][3][0])    # one draw per frame
+    alone, workers = (list(D.make_loader(ds, 16, shuffle=False, num_workers=n)) for n in (0, 2))
+    assert all(torch.equal(u, v) for a, b in zip(alone, workers, strict=True) for u, v in zip(a, b))
 
 
 def test_flat_mlp_reads_the_mean_of_the_same_patch(manifest):

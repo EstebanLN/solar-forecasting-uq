@@ -83,7 +83,7 @@ def main() -> int:
                 lend_images(D[split], other_day(D["origins"][split], rng))
         seed_everything(a.seed)
         loaders = {k: make_loader(D[k], bp["batch_size"], shuffle=k == "train", seed=a.seed, device=device,
-                                  num_workers=zoo.loader_workers(a.arch) if k == "train" else 0)
+                                  num_workers=zoo.loader_workers(a.arch, training=k == "train"))
                    for k in ("train", "val", "test")}
         model = zoo.build_model(a.arch, bp, a.patch, D["L"], D["d_tab"], a.k_neighbors, D["bands"]).to(device)
         print(f"{a.arch} {a.site} h{a.hours_ahead} s{a.seed}: images of {arm}", flush=True)
