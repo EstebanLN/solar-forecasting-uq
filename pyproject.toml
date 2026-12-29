@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pyproj>=3.7"]
+dev = ["pytest>=8", "pyproj>=3.7", "nbconvert>=7.16", "ipykernel>=6.29"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

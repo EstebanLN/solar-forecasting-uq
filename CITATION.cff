@@ -12,10 +12,17 @@ authors:
     family-names: "Ladino Nieto"
     affiliation: "Universidad de los Andes, Bogotá, Colombia"
     email: e.ladino@uniandes.edu.co
+    orcid: "https://orcid.org/0009-0003-1844-104X"
   - given-names: "Daniel Francisco"
     family-names: "Villarraga Florez"
     affiliation: "Universidad de los Andes, Bogotá, Colombia"
     email: df.villarraga2191@uniandes.edu.co
+    orcid: "https://orcid.org/0000-0001-6167-0241"
+  - given-names: Alejandra
+    family-names: "Tabares Pozos"
+    affiliation: "Universidad de los Andes, Bogotá, Colombia"
+    email: a.tabaresp@uniandes.edu.co
+    orcid: "https://orcid.org/0000-0002-6630-5582"
 version: "0.1.0"
 date-released: "2026-08-19"
 keywords:

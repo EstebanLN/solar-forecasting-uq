@@ -19,7 +19,7 @@ LINEAR_MIN_RUN = 4     # interior points in a row (one hour with the two ends)
 SUN_UP = 150.0         # W/m2 of clear-sky GHI: the sun is well above the horizon
 DEAD_GHI = 1.0         # W/m2: no cloud brings a 10-minute mean this low with the sun up
 ERRATIC_STEP = 0.265   # mean |change| of the clear-sky index between samples of a day: above the
-                       # largest of any day at Uniandes (0.263), the cloudier site
+                       # largest of any day at Uniandes (0.215), the cloudier site
 
 
 def clear_sky_ghi(site: str, index: pd.DatetimeIndex) -> pd.Series:
