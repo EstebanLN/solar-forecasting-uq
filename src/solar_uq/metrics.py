@@ -12,13 +12,12 @@ def metrics_from_arrays(
     y_pred: np.ndarray,
     day_threshold: float = 20.0,
 ) -> Dict[str, float]:
-    """RMSE, MAE (all samples) and RMSE_day, MAE_day (y_true >= day_threshold)."""
+    """RMSE, MAE (all samples) and RMSE_day, MAE_day (y_true >= day_threshold).
+
+    No sample is ever left out: a forecast that is not finite makes the score NaN.
+    """
     y_true = y_true.astype(np.float64)
     y_pred = y_pred.astype(np.float64)
-
-    mask = np.isfinite(y_true) & np.isfinite(y_pred)
-    y_true = y_true[mask]
-    y_pred = y_pred[mask]
 
     rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
     mae  = float(np.mean(np.abs(y_true - y_pred)))

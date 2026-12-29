@@ -1,22 +1,24 @@
-"""Dataset classes and data-loading utilities for satellite patch sequences."""
+"""Datasets of satellite sequences, and the packed stores they read.
+
+Every architecture takes its images from one FrameStore per site, so they all see the same pixels.
+A manifest that asks for an image the store does not hold is an error: samples are never dropped
+here, the manifests (scripts/data/build_manifests.py) are the only place where they are chosen.
+"""
 from __future__ import annotations
 
 import json
-import mmap
 import random
 from dataclasses import dataclass
-from functools import lru_cache, partial
+from functools import partial
 from pathlib import Path
 from typing import List
 
 import numpy as np
 import pandas as pd
 import torch
-from torch.utils.data import Dataset, DataLoader, get_worker_info
+from torch.utils.data import DataLoader, Dataset
 
-# ---------------------------------------------------------------------------
-# Target normalizer
-# ---------------------------------------------------------------------------
+from solar_uq.goes import to_physical
 
 @dataclass
 class TargetNormalizer:
@@ -39,206 +41,123 @@ class TargetNormalizer:
 
 
 # ---------------------------------------------------------------------------
-# Patch file helpers
+# Packed stores
 # ---------------------------------------------------------------------------
 
-def patch_path_for_timestamp(t: pd.Timestamp, patches_root: Path) -> Path:
-    """`patches_root / YYYY / MM / YYYYMMDD_HH_patch.npz`"""
-    fname = f"{t.strftime('%Y%m%d')}_{t.strftime('%H')}_patch.npz"
-    return patches_root / t.strftime("%Y") / t.strftime("%m") / fname
-
-
-def slot_for_timestamp(t: pd.Timestamp) -> int:
-    """10-min slot index within the hour (0-5)."""
-    return int(t.strftime("%M")) // 10
-
-
-def _load_patch_npz_nocache(path_str: str) -> np.ndarray:
-    """Load patch file from disk.  Returns float16 array (6, 16, P, P)."""
-    with np.load(Path(path_str)) as d:
-        return d["patch"]
-
-
-@lru_cache(maxsize=16)
-def _load_patch_npz_maincache(path_str: str) -> np.ndarray:
-    return _load_patch_npz_nocache(path_str)
-
-
-# Process-wide cache populated by preload_patch_cache().  Left empty unless a
-# caller opts in, so scripts that never call preload_patch_cache() keep the
-# exact old per-process/main-only lru_cache behavior below.
-_PATCH_CACHE: dict[str, np.ndarray] = {}
-# Roots whose whole store is in _PATCH_CACHE. A miss in the cache only proves a
-# file is absent for these roots; any other root must be checked on disk.
-_PRELOADED_ROOTS: set[str] = set()
+def parse_history(raw) -> List[str]:
+    """Timestamps of a `history_ts` cell, which a manifest stores as an array, a list or JSON."""
+    if isinstance(raw, str):
+        return json.loads(raw)
+    return raw.tolist() if isinstance(raw, np.ndarray) else list(raw)
 
 
 class FrameStore:
-    """Every frame of a patch store in one memory-mapped array, `<patches_root>/frames.npy`.
+    """The satellite windows of one site, written by scripts/data/build_patch_store.py.
 
-    float32 (n_hours, 6, 16, P, P), non-finite pixels already set to 0, hours in the order of
-    `frames_index.json`. Written by scripts/data/pack_patch_frames.py from the per-hour .npz
-    files, which stay the source. The datasets read it when it exists: opening L .npz files and
-    parsing L timestamps per sample, in every epoch, left the GPU idle most of the time. The
-    tensors are identical either way (tests/test_frame_store.py).
+    A frame number is 6 * hour row + slot, one per 10-minute image. The array is memory-mapped:
+    loader workers open their own map and share the page cache.
     """
 
-    def __init__(self, patches_root: Path):
-        self.root = Path(patches_root)
+    def __init__(self, root: Path):
+        self.root = Path(root)
         self.hours = json.loads((self.root / "frames_index.json").read_text())
+        self.valid = np.load(self.root / "frames_valid.npy").reshape(-1)
+        if len(self.valid) != 6 * len(self.hours):
+            raise ValueError(f"{self.root}: frames_valid.npy and frames_index.json do not match")
         self._row = {h: i for i, h in enumerate(self.hours)}
-        self._frames = None
-
-    @classmethod
-    def open(cls, patches_root: Path) -> "FrameStore | None":
-        root = Path(patches_root)
-        return cls(root) if (root / "frames_index.json").exists() else None
+        self._array = None
 
     def __getstate__(self):            # a spawned worker opens its own mapping
-        return {**self.__dict__, "_frames": None}
+        return {**self.__dict__, "_array": None}
 
     @property
     def array(self) -> np.ndarray:
-        if self._frames is None:
-            self._frames = np.load(self.root / "frames.npy", mmap_mode="r")
-            if len(self._frames) != len(self.hours):
-                raise ValueError(f"{self.root}: frames.npy and frames_index.json do not match")
-        return self._frames
+        if self._array is None:
+            self._array = np.load(self.root / "frames.npy", mmap_mode="r")
+        return self._array
 
-    def locate(self, history) -> np.ndarray:
-        """(n_samples, L) frame numbers (6 * hour + slot) of the `history_ts` column; -1 = absent."""
+    def frame_of(self, t: pd.Timestamp) -> int:
+        """Frame number of a UTC timestamp; -1 if there is no valid image."""
+        h = self._row.get(f"{t:%Y%m%d_%H}")
+        k = -1 if h is None else 6 * h + t.minute // 10
+        return k if k >= 0 and self.valid[k] else -1
+
+    def timestamps(self) -> pd.DatetimeIndex:
+        """UTC time of every valid image."""
+        k = np.flatnonzero(self.valid)
+        hour = pd.to_datetime(self.hours, format="%Y%m%d_%H", utc=True)
+        return hour[k // 6] + pd.to_timedelta(10 * (k % 6), unit="min")
+
+    def locate(self, manifest: pd.DataFrame) -> np.ndarray:
+        """(samples, L) frame numbers of the manifest's history; raises if any image is missing."""
         memo: dict[str, int] = {}
-        out = []
-        for raw in history:
+        rows = []
+        for raw in manifest["history_ts"]:
             row = []
-            for ts_str in _parse_history_ts(raw):
-                k = memo.get(ts_str)
-                if k is None:
-                    t = pd.to_datetime(ts_str, utc=True)
-                    h = self._row.get(t.strftime("%Y%m%d_%H"))
-                    k = memo[ts_str] = -1 if h is None else 6 * h + slot_for_timestamp(t)
-                row.append(k)
-            out.append(row)
-        return np.array(out, dtype=np.int64)
+            for ts in parse_history(raw):
+                if ts not in memo:
+                    memo[ts] = self.frame_of(pd.to_datetime(ts, utc=True))
+                row.append(memo[ts])
+            rows.append(row)
+        out = np.array(rows, dtype=np.int64)
+        if (out < 0).any():
+            missing = [ts for ts, k in memo.items() if k < 0]
+            raise ValueError(f"{self.root}: no valid image for {len(missing)} timestamps of the manifest, "
+                             f"such as {missing[0]}; rebuild the manifests from this store")
+        return out
+
+    def frame_means(self, frames: np.ndarray) -> np.ndarray:
+        """(len(frames), 16) mean of each band over the window."""
+        return np.stack([self.array[k // 6, k % 6].mean((1, 2)) for k in frames])
+
+    def band_stats(self, frames: np.ndarray) -> dict[str, list[float]]:
+        """Mean and standard deviation of each band over all the pixels of the given frames."""
+        total, square = np.zeros(16), np.zeros(16)
+        for k in frames:
+            x = self.array[k // 6, k % 6].astype(np.float64)
+            total += x.mean((1, 2))
+            square += (x**2).mean((1, 2))
+        mean = total / len(frames)
+        return {"mean": mean.tolist(), "std": np.sqrt(square / len(frames) - mean**2).tolist()}
 
     def sequence(self, frames: np.ndarray) -> np.ndarray:
-        """(L, 16, P, P) float32 copy of the given frame numbers."""
+        """(L, 16, P, P) float32 copy of the given frames."""
         return self.array[frames // 6, frames % 6]
 
 
-def preload_patch_cache(patches_root: Path) -> None:
-    """Eagerly load every patch .npz file under *patches_root* into RAM.
+class NeighborPool:
+    """Tiles around the station, written by scripts/data/build_neighbor_pool.py; same frame numbers."""
 
-    With a packed store (FrameStore) the cache holds views of the memory map instead, which all
-    processes share.
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        meta = json.loads((self.root / "pool.json").read_text())
+        self.hours, self.tiles = meta["hours"], [tuple(t) for t in meta["tiles"]]
+        self.calibration = np.load(self.root / "calibration.npy")
+        self.valid = np.load(self.root / "tiles_valid.npy")
+        self.position = np.array(self.tiles, np.float32) / np.float32(np.abs(self.tiles).max())
+        self._array = None
 
-    A full patch store is <1GB per site (P16), so it fits comfortably next to
-    model/optimizer state. Call this once in the main process, before training
-    starts, so every load_patch_npz() call becomes a dict lookup instead of a
-    disk read + npz decompression on every access, every epoch.
+    def __getstate__(self):
+        return {**self.__dict__, "_array": None}
 
-    Note: train_loader deliberately uses num_workers=0 (see the training
-    scripts), so this cache is read directly by the main process rather than
-    inherited by forked workers via copy-on-write — forking a DataLoader
-    worker after the process has touched CUDA can crash with "CUDA error:
-    initialization error", so workers are avoided rather than relied upon.
-    """
-    patches_root = Path(patches_root)
-    store = FrameStore.open(patches_root)
-    if store is not None:
-        for i, h in enumerate(store.hours):
-            _PATCH_CACHE[str(patches_root / h[:4] / h[4:6] / f"{h}_patch.npz")] = store.array[i]
-        _PRELOADED_ROOTS.add(str(patches_root))
-        print(f"[data] Mapped {len(store.hours)} packed patch hours from {patches_root}.")
-        return
-    n_loaded = 0
-    for p in sorted(patches_root.rglob("*_patch.npz")):
-        key = str(p)
-        if key not in _PATCH_CACHE:
-            with np.load(p) as d:
-                _PATCH_CACHE[key] = d["patch"]
-            n_loaded += 1
-    _PRELOADED_ROOTS.add(str(patches_root))
-    print(f"[data] Preloaded {n_loaded} patch files from {patches_root} "
-          f"({len(_PATCH_CACHE)} total cached).")
-
-
-def load_patch_npz(path_str: str) -> np.ndarray:
-    """Worker-safe loader.
-
-    Uses the process-wide cache from preload_patch_cache() when populated;
-    otherwise falls back to the legacy behavior (cached only in the main
-    process, to avoid RAM blowup from uncoordinated per-worker caches).
-    """
-    if path_str in _PATCH_CACHE:
-        return _PATCH_CACHE[path_str]
-    if get_worker_info() is None:
-        return _load_patch_npz_maincache(path_str)
-    return _load_patch_npz_nocache(path_str)
-
-
-def _parse_history_ts(raw) -> List[str]:
-    if isinstance(raw, str):
-        return json.loads(raw)
-    if isinstance(raw, np.ndarray):
-        return raw.tolist()
-    return list(raw)
-
-
-def drop_unmeasured(manifest: pd.DataFrame, bad: pd.Series) -> pd.DataFrame:
-    """Drop the rows whose target, origin or any history step is flagged in ``bad``
-    (solar_uq.clearsky.not_measured, one flag per ground timestamp)."""
-    steps = manifest["history_ts"].map(_parse_history_ts).tolist()
-    flat = pd.to_datetime(np.concatenate(steps), utc=True)
-    flags = bad.reindex(flat).to_numpy(bool).reshape(len(manifest), -1).any(axis=1)
-    for col in ("t_label", "t_target"):
-        flags |= bad.reindex(pd.to_datetime(manifest[col], utc=True)).to_numpy(bool)
-    return manifest[~flags].reset_index(drop=True)
-
-
-def filter_missing_patches(manifest: pd.DataFrame, patches_root: Path) -> pd.DataFrame:
-    """Drop manifest rows where any history_ts patch file is absent.
-
-    Checks the in-memory cache (if preload_patch_cache() was called for this
-    root) instead of hitting the filesystem per row/timestamp. A cache filled
-    from a different root must not be consulted: every row would look missing
-    and be dropped.
-    """
-    patches_root = Path(patches_root)
-    use_cache = str(patches_root) in _PRELOADED_ROOTS
-    store = FrameStore.open(patches_root)
-
-    def _all_present(row) -> bool:
-        for ts_str in _parse_history_ts(row["history_ts"]):
-            t = pd.to_datetime(ts_str, utc=True)
-            path = patch_path_for_timestamp(t, patches_root)
-            if use_cache:
-                if str(path) not in _PATCH_CACHE:
-                    return False
-            elif not path.exists():
-                return False
-        return True
-
-    if store is not None:
-        mask = pd.Series((store.locate(manifest["history_ts"]) >= 0).all(axis=1), index=manifest.index)
-    else:
-        mask = manifest.apply(_all_present, axis=1)
-    n_dropped = (~mask).sum()
-    if n_dropped:
-        print(f"[data] Dropped {n_dropped}/{len(manifest)} samples with missing patches.")
-    return manifest[mask].reset_index(drop=True)
+    def draw(self, frame: int, k: int, rng=np.random) -> tuple[np.ndarray, np.ndarray]:
+        """(k, 16, P, P) values and (k, 2) positions of k tiles chosen at random among those with data."""
+        if self._array is None:
+            self._array = np.load(self.root / "pool.npy", mmap_mode="r")
+        h, slot = divmod(int(frame), 6)
+        have = np.flatnonzero(self.valid[h, slot])
+        pick = rng.choice(have, size=k, replace=len(have) < k)
+        scale, offset = self.calibration[h, slot]
+        return to_physical(self._array[h, slot][pick], scale, offset), self.position[pick]
 
 
 # ---------------------------------------------------------------------------
 # Datasets
 # ---------------------------------------------------------------------------
 
-def _index_frames(ds) -> None:
-    """Frame numbers and normalised targets of every sample, once, when the store is packed."""
-    ds._store = FrameStore.open(ds.patches_root)
-    if ds._store is not None:
-        ds._frames = ds._store.locate(ds.man["history_ts"])
-        ds._y = [ds.normalizer.normalize(float(v)) for v in ds.man["y"]]
+def as_nodes(x: np.ndarray) -> np.ndarray:
+    """(L, 16, P, P) images as (L, P*P, 16) node features, one node per pixel in row order."""
+    return x.reshape(*x.shape[:2], -1).transpose(0, 2, 1).copy()
 
 
 class PatchSeqDataset(Dataset):
@@ -247,94 +166,79 @@ class PatchSeqDataset(Dataset):
         x_seq : FloatTensor (L, C=16, P, P)
         y     : FloatTensor scalar, normalized
     """
-    def __init__(
-        self,
-        manifest: pd.DataFrame,
-        patches_root: Path,
-        normalizer: TargetNormalizer,
-    ):
-        self.patches_root = Path(patches_root)
-        self.man = filter_missing_patches(manifest, self.patches_root)
+    def __init__(self, manifest: pd.DataFrame, patches_root: Path, normalizer: TargetNormalizer):
+        self.man = manifest.reset_index(drop=True)
         self.normalizer = normalizer
-        _index_frames(self)
+        self.store = FrameStore(patches_root)
+        self.frames = self.store.locate(self.man)
+        self.y = [normalizer.normalize(float(v)) for v in self.man["y"]]
 
     def __len__(self) -> int:
         return len(self.man)
 
+    def images(self, i: int) -> np.ndarray:
+        return self.store.sequence(self.frames[i])
+
     def __getitem__(self, i: int):
-        if self._store is not None:
-            return torch.from_numpy(self._store.sequence(self._frames[i])), torch.tensor(self._y[i], dtype=torch.float32)
-        row = self.man.iloc[i]
-        y = self.normalizer.normalize(float(row["y"]))
-        history_ts = _parse_history_ts(row["history_ts"])
-
-        frames = []
-        for ts_str in history_ts:
-            t = pd.to_datetime(ts_str, utc=True)
-            p = patch_path_for_timestamp(t, self.patches_root)
-            slot = slot_for_timestamp(t)
-
-            if not p.exists():
-                raise FileNotFoundError(f"Missing patch file: {p}")
-
-            arr = load_patch_npz(str(p))   # (6, 16, P, P) float16
-            frame = arr[slot]              # (16, P, P)
-            frame = np.nan_to_num(frame, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32, copy=False)
-            frames.append(frame)
-
-        x_seq = np.stack(frames, axis=0)  # (L, 16, P, P)
-        return torch.from_numpy(x_seq), torch.tensor(y, dtype=torch.float32)
+        return torch.from_numpy(self.images(i)), torch.tensor(self.y[i], dtype=torch.float32)
 
 
-class GraphSeqDataset(Dataset):
+class GraphSeqDataset(PatchSeqDataset):
     """
     Returns:
         x_seq : FloatTensor (L, N=P*P, C=16)  — node features for graph models
         y     : FloatTensor scalar, normalized
     """
-    def __init__(
-        self,
-        manifest: pd.DataFrame,
-        patches_root: Path,
-        normalizer: TargetNormalizer,
-    ):
-        self.patches_root = Path(patches_root)
-        self.man = filter_missing_patches(manifest, self.patches_root)
-        self.normalizer = normalizer
-        _index_frames(self)
+    def images(self, i: int) -> np.ndarray:
+        return as_nodes(super().images(i))
 
-    def __len__(self) -> int:
-        return len(self.man)
+
+class NeighborPoolDataset(PatchSeqDataset):
+    """
+    For the conv+graph hybrid (satellite-only).
+
+    Returns:
+        center_seq : FloatTensor (L, C=16, P, P)    — the station's window, per frame
+        neigh_seq  : FloatTensor (L, K, C=16, P, P) — K tiles drawn at random per frame
+        pos_seq    : FloatTensor (L, K, 2)          — (south, east) position of each tile, in [-1, 1]
+        y          : FloatTensor scalar, normalized
+
+    In training the draw is new every time a sample is seen (stochastic graph). With fixed_draw, for
+    validation and test, each frame always gets the same tiles, so a forecast can be repeated.
+    """
+    def __init__(self, manifest: pd.DataFrame, patches_root: Path, pool_root: Path,
+                 normalizer: TargetNormalizer, k_neighbors: int = 8, fixed_draw: bool = False):
+        super().__init__(manifest, patches_root, normalizer)
+        self.k, self.fixed_draw = k_neighbors, fixed_draw
+        self.pool = NeighborPool(pool_root)
+        if self.pool.hours != self.store.hours:
+            raise ValueError(f"{pool_root} and {patches_root} do not cover the same hours")
 
     def __getitem__(self, i: int):
-        if self._store is not None:
-            x = self._store.sequence(self._frames[i])             # (L, 16, P, P)
-            x = x.reshape(*x.shape[:2], -1).transpose(0, 2, 1)     # (L, P*P, 16)
-            return torch.from_numpy(x.copy()), torch.tensor(self._y[i], dtype=torch.float32)
-        row = self.man.iloc[i]
-        y = self.normalizer.normalize(float(row["y"]))
-        history_ts = _parse_history_ts(row["history_ts"])
+        x, y = super().__getitem__(i)
+        tiles, position = zip(*(self.pool.draw(f, self.k, np.random.default_rng(f) if self.fixed_draw else np.random)
+                                for f in self.frames[i]))
+        return x, torch.from_numpy(np.stack(tiles)), torch.from_numpy(np.stack(position)), y
 
-        frames = []
-        for ts_str in history_ts:
-            t = pd.to_datetime(ts_str, utc=True)
-            p = patch_path_for_timestamp(t, self.patches_root)
-            slot = slot_for_timestamp(t)
 
-            if not p.exists():
-                raise FileNotFoundError(f"Missing patch file: {p}")
+class PatchMeanDataset(Dataset):
+    """The per-band mean of each window, held in RAM.
 
-            arr = load_patch_npz(str(p))   # (6, 16, P, P) float16
-            frame = arr[slot]              # (16, P, P)
-            frame = np.nan_to_num(frame, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32, copy=False)
+    FlatMLP begins by averaging each window over its pixels, so an (L, C) array per sample is all it
+    ever consumes. The means keep trailing 1x1 spatial dims, which makes its own averaging a no-op.
+    """
+    def __init__(self, manifest: pd.DataFrame, patches_root: Path, normalizer: TargetNormalizer):
+        store = FrameStore(patches_root)
+        frames, row = np.unique(store.locate(manifest), return_inverse=True)
+        self.means = torch.from_numpy(store.frame_means(frames))[..., None, None]
+        self.row = torch.from_numpy(row.reshape(len(manifest), -1))
+        self.y = torch.tensor(normalizer.normalize(manifest["y"].to_numpy(float)), dtype=torch.float32)
 
-            # (16, P, P) -> (P*P, 16)  node-feature layout
-            C, P1, P2 = frame.shape
-            node_feats = np.transpose(frame, (1, 2, 0)).reshape(P1 * P2, C)
-            frames.append(node_feats)
+    def __len__(self) -> int:
+        return len(self.y)
 
-        x_seq = np.stack(frames, axis=0)  # (L, N, 16)
-        return torch.from_numpy(x_seq), torch.tensor(y, dtype=torch.float32)
+    def __getitem__(self, i: int):
+        return self.means[self.row[i]], self.y[i]
 
 
 # ---------------------------------------------------------------------------
@@ -380,11 +284,8 @@ def make_loader(
         # crashes with "CUDA error: initialization error"
         # (c10::cuda::ExchangeDevice) -- the hazard that previously forced
         # num_workers=0. Spawned workers start as fresh processes with no
-        # inherited CUDA context, so the race disappears and parallel data
-        # loading is safe. Spawn workers do not share the main process's
-        # in-RAM patch cache (they read patches from disk, warmed by the OS
-        # page cache), yet still roughly halve per-batch loading time by
-        # parallelising across cores -- verified on this data.
+        # inherited CUDA context. Each opens its own map of the frame store and
+        # shares the OS page cache with the others.
         kwargs["multiprocessing_context"] = torch.multiprocessing.get_context("spawn")
     return DataLoader(ds, **kwargs)
 
@@ -398,190 +299,3 @@ def read_history_steps_from_manifest(manifest: pd.DataFrame) -> int:
             x = x.tolist()
         return len(x)
     return int(manifest["history_ts"].map(_hist_len).mode().iloc[0])
-
-
-# ---------------------------------------------------------------------------
-# Neighbour-pool dataset (conv centre + GraphSAGE over K random neighbour tiles)
-# ---------------------------------------------------------------------------
-
-def neighpool_path_for_timestamp(t: pd.Timestamp, pool_root: Path) -> Path:
-    """`pool_root / YYYY / MM / YYYYMMDD_HH_neighpool.npy` (array (M,6,16,P,P)).
-
-    Stored as a raw .npy (not .npz) so it can be memory-mapped: spawned
-    DataLoader workers each open the mmap and share the OS page cache, with no
-    per-access zip parse and no 60 GB RAM copy — this is what makes parallel
-    (num_workers>0) dataloading feed the GPU for the conv+graph model.
-    """
-    fname = f"{t.strftime('%Y%m%d')}_{t.strftime('%H')}_neighpool.npy"
-    return Path(pool_root) / t.strftime("%Y") / t.strftime("%m") / fname
-
-
-def _load_pool_mmap(path_str: str) -> np.ndarray:
-    """Memory-map a neighbour-pool .npy (lazy; only touched pages are read, and
-    the OS page cache serves them fast across workers). NOT cached: each memmap
-    holds an open file descriptor, so caching thousands across several workers
-    hit the OS open-file limit (OSError: Too many open files). Opening is cheap;
-    the returned memmap is dereferenced at the end of __getitem__ so its fd is
-    released. Callers copy the needed slice (fancy index + nan_to_num)."""
-    return np.load(path_str, mmap_mode="r")
-
-
-_POOL_HEADERS: dict[int, tuple] = {}
-
-
-def _map_pool(path_str: str) -> np.ndarray:
-    """_load_pool_mmap without parsing the .npy header again for files of a size already seen
-    (float16, (M, 6, 16, P, P) with one P per store: the size fixes M and so the header)."""
-    with open(path_str, "rb") as f:
-        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-    head = _POOL_HEADERS.get(len(mm))
-    if head is None:
-        a = _load_pool_mmap(path_str)
-        head = _POOL_HEADERS[len(mm)] = (a.shape, a.dtype, a.offset)
-    shape, dtype, offset = head
-    return np.ndarray(shape, dtype, buffer=mm, offset=offset)
-
-
-@lru_cache(maxsize=2048)
-def _load_pool_cached(path_str: str) -> np.ndarray:
-    """Parse a neighbour-pool .npz once and reuse it (fallback path). Works for
-    sequential access (val/test); under shuffled training the access order is
-    random so this LRU thrashes — use preload_pool_cache() for training instead.
-    Returned array is treated read-only (callers copy via fancy-index + nan_to_num).
-    """
-    with np.load(path_str) as d:
-        return d["pool"]
-
-
-# Full-store RAM cache for neighbour pools. Unlike the LRU above this survives
-# shuffled access. Populated only if preload_pool_cache() is called; the pool
-# store is ~60 GB (float16), so this needs a main process with num_workers=0
-# (spawned workers would each need their own copy).
-_POOL_CACHE: dict = {}
-
-
-def preload_pool_cache(pool_root: Path) -> None:
-    """Eagerly load every neighbour-pool .npz under *pool_root* into RAM, keyed
-    by absolute path string, so each __getitem__ becomes a dict lookup instead
-    of a per-access npz parse (which starved the GPU under shuffled training)."""
-    pool_root = Path(pool_root)
-    n = 0
-    for p in sorted(pool_root.rglob("*_neighpool.npz")):
-        key = str(p)
-        if key in _POOL_CACHE:
-            continue
-        with np.load(p) as d:
-            _POOL_CACHE[key] = d["pool"]
-        n += 1
-    print(f"[data] Preloaded {n} neighbour-pool files from {pool_root} "
-          f"({len(_POOL_CACHE)} total cached).")
-
-
-class NeighborPoolDataset(Dataset):
-    """
-    For the conv+graph hybrid (satellite-only).
-
-    Returns:
-        center_seq : FloatTensor (L, C=16, P, P)   — exact site crop per frame
-        neigh_seq  : FloatTensor (L, K, C=16, P, P) — K tiles drawn AT RANDOM per
-                     frame from the per-hour neighbour pool (no fixed set)
-        y          : FloatTensor scalar, normalized
-
-    The random draw happens in __getitem__, so the K neighbour nodes vary every
-    time a sample is seen (stochastic graph, as agreed).
-    """
-    def __init__(
-        self,
-        manifest: pd.DataFrame,
-        patches_root: Path,
-        pool_root: Path,
-        normalizer: TargetNormalizer,
-        k_neighbors: int = 8,
-    ):
-        self.patches_root = Path(patches_root)
-        self.pool_root = Path(pool_root)
-        self.k = k_neighbors
-        self.normalizer = normalizer
-        self.man = filter_missing_patches(manifest, self.patches_root)
-        _index_frames(self)
-
-    def __len__(self) -> int:
-        return len(self.man)
-
-    def _packed_item(self, i: int):
-        """Same tensors and same random draws as below, without per-frame date parsing."""
-        frames = self._frames[i]
-        nframes = []
-        for h, slot in zip(*divmod(frames, 6)):
-            pslot = _map_pool(self._pool_file(self._store.hours[h]))[:, slot]
-            M = pslot.shape[0]
-            idx = np.random.choice(M, size=self.k, replace=(M < self.k))
-            sel = pslot[idx].astype(np.float32)
-            sel[~np.isfinite(sel)] = 0.0
-            nframes.append(sel)
-        return (torch.from_numpy(self._store.sequence(frames)),
-                torch.from_numpy(np.stack(nframes, axis=0)),
-                torch.tensor(self._y[i], dtype=torch.float32))
-
-    def _pool_file(self, hour: str) -> str:
-        return f"{self.pool_root}/{hour[:4]}/{hour[4:6]}/{hour}_neighpool.npy"
-
-    def __getitem__(self, i: int):
-        if self._store is not None:
-            return self._packed_item(i)
-        row = self.man.iloc[i]
-        y = self.normalizer.normalize(float(row["y"]))
-        history_ts = _parse_history_ts(row["history_ts"])
-
-        cframes, nframes = [], []
-        for ts_str in history_ts:
-            t = pd.to_datetime(ts_str, utc=True)
-            slot = slot_for_timestamp(t)
-
-            # centre crop (reuse the cached P16 patch store)
-            carr = load_patch_npz(str(patch_path_for_timestamp(t, self.patches_root)))  # (6,16,P,P)
-            cframe = np.nan_to_num(carr[slot], nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32, copy=False)
-            cframes.append(cframe)                                                       # (16,P,P)
-
-            # neighbour pool → pick K at random (no replacement) for this frame
-            npth = str(neighpool_path_for_timestamp(t, self.pool_root))
-            pslot = _load_pool_mmap(npth)[:, slot]            # (M, 16, P, P) via mmap
-            M = pslot.shape[0]
-            idx = np.random.choice(M, size=self.k, replace=(M < self.k))
-            sel = np.nan_to_num(pslot[idx], nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32, copy=False)
-            nframes.append(sel)                                                          # (K,16,P,P)
-
-        center_seq = np.stack(cframes, axis=0)      # (L, 16, P, P)
-        neigh_seq  = np.stack(nframes, axis=0)      # (L, K, 16, P, P)
-        return (torch.from_numpy(center_seq),
-                torch.from_numpy(neigh_seq),
-                torch.tensor(y, dtype=torch.float32))
-
-
-class MeanPatchCache(Dataset):
-    """A patch dataset reduced once to its per-channel spatial mean, held in RAM.
-
-    FlatMLP begins by averaging each patch over its pixels, so all it ever
-    consumes is an (L, C) array per sample. Reading and decoding L full patches
-    per sample per epoch to then average them made an MLP epoch cost as much as
-    a convolutional one: about 500 s, which put a 4-chain, 2500-epoch SGLD run
-    at two months. One pass builds the means; afterwards an epoch is a tensor
-    lookup. The mean is returned with trailing 1x1 spatial dims so FlatMLP's own
-    averaging is a no-op and the model code is untouched. Equal to the uncached
-    path up to float rounding in the order of summation.
-    """
-
-    def __init__(self, base: Dataset, batch_size: int = 256, num_workers: int = 4):
-        loader = DataLoader(base, batch_size=batch_size, shuffle=False, num_workers=num_workers)
-        xs, ys = [], []
-        for x, y in loader:
-            xs.append(x.mean(dim=(-2, -1), keepdim=True).float())
-            ys.append(y.float())
-        self.x = torch.cat(xs)
-        self.y = torch.cat(ys)
-
-    def __len__(self) -> int:
-        return self.x.shape[0]
-
-    def __getitem__(self, i: int):
-        return self.x[i], self.y[i]

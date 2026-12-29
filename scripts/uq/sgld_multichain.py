@@ -1,32 +1,31 @@
 #!/usr/bin/env python
-"""
-scripts/uq/sgld_multichain.py — multi-chain SGLD with R-hat + ESS (Daniel's protocol).
+"""Multi-chain SGLD on a tuned model, with split-R-hat and effective sample size, for any architecture.
 
-Reunión 2026-10-06: run M independent SGLD chains (default 4) for E epochs
-(default 2500) warm-started from the Optuna MAP, and diagnose convergence with
-split-R-hat and ESS, the standard multi-chain MCMC diagnostics. The optimizer is
-validated on closed-form posteriors in scripts/uq/sgld_naive_validation.py, and
-run_chain itself, with its likelihood scale, in tests/test_sgld.py.
+Protocol, the same for every cell: 4 independent chains of 2500 epochs, 500 of them burn-in, warm-started
+from the canonical tuned model, each with its own noise and minibatch order. What is sampled is an arm:
 
-Parallel chains (Daniel: 4 in parallel)
----------------------------------------
-Each chain is an independent process so the 4 run concurrently on one GPU
-(share ~16 GB; ~2.5 GB each). Orchestration is in scripts/uq/run_sgld_protocol.sh:
-it launches ``--chain_only {0..3} --run_dir DIR`` in parallel, waits, then runs
-``--combine --run_dir DIR`` for the cross-chain R-hat/ESS. Running without
-``--chain_only`` keeps the old single-process sequential behaviour.
+    dense          every weight of the network
+    ticket_r<r>    the surviving weights of a lottery ticket (--ticket_round, scripts/uq/lottery_ticket.py)
+    lora_r<k>      rank-k adapters on the last two linear layers, the rest frozen (--lora_rank)
 
-What is monitored
------------------
-Parameter-space R-hat is ill-defined for neural nets (weight-space symmetries),
-so we monitor the PREDICTIVE FUNCTION: the model's prediction at a fixed set of
-``n_monitor`` validation inputs, recorded every epoch for each chain. R-hat/ESS
-are computed per monitored point and summarised (max/median R-hat, min/median
-ESS). We also record the per-sample validation RMSE_day trace as a scalar
-chain to visualise (non)stationarity / divergence.
+--precond, --map_start_epochs and --hold_lr_after_burn_in change the sampler itself (solar_uq.sgld).
+Give each combination its own --arm name; chains with different settings cannot share a run directory.
 
-Output: runs/{arch}_sgld_multichain/{site}_H{H}_L{L}_P{patch}_seed{seed}_{ts}/
-        summary.json + diagnostics.png  (+ per-chain chain_{i}.npz, meta.json)
+    python scripts/uq/sgld_multichain.py --arch mlp --site uniandes --hours_ahead 6 --arm dense --chain 0
+    ...                                                                             --chain 3
+    python scripts/uq/sgld_multichain.py --arch mlp --site uniandes --hours_ahead 6 --arm dense --combine
+
+Each chain is one process and saves its whole state every --ckpt_every epochs, so running the same
+command again continues it. scripts/run_grid.py launches the chains and the final --combine.
+
+Parameter-space R-hat is ill-defined for neural networks (weight-space symmetries), so the monitored
+quantity is the predictive function: the forecast of --n_monitor daytime validation samples, recorded
+every epoch. The validation RMSE_day is tracked too, because chains can agree with one another and still
+leave the trained solution together. The optimiser is validated on closed-form posteriors in
+scripts/uq/sgld_naive_validation.py, and run_chain with its likelihood scale in tests/test_sgld.py.
+
+Output: runs/<arch>_sgld/<site>_H<H>_seed<seed>_<arm>_<timestamp of the tuned run>/ with summary.json,
+diagnostics.png, val_pred.npz and test_pred.npz (y, mu, sigma_epi per sample) and chain_<i>.npz.
 """
 from __future__ import annotations
 
@@ -36,76 +35,64 @@ import os
 import time
 from pathlib import Path
 
+import matplotlib
 import numpy as np
-import pandas as pd
 import torch
 import torch.nn as nn
 
+from torch.utils.data import DataLoader
 
-from solar_uq import paths
-from solar_uq.data import (
-    GraphSeqDataset, PatchSeqDataset, TargetNormalizer,
-    make_loader, preload_patch_cache, read_history_steps_from_manifest,
-)
-from solar_uq.metrics import eval_persistence
-from solar_uq.provenance import provenance
-from solar_uq.sgld import SGLD, active_dropout, likelihood_scale
-from solar_uq.train import seed_everything, eval_model
-from solar_uq.mcmc_diag import split_rhat, ess_bulk
+from solar_uq import lora, paths, zoo
+from solar_uq.data import make_loader
+from solar_uq.intervals import ensemble_metrics
+from solar_uq.mcmc_diag import ess_bulk, split_rhat
+from solar_uq.metrics import skill_score
+from solar_uq.provenance import provenance, save_json
+from solar_uq.sgld import SGLD, likelihood_scale, sampling_mode
+from solar_uq.run_select import derived_runs, sgld_dir
+from solar_uq.train import eval_model, seed_everything
 
-from solar_uq import input_std, lora, zoo
-from solar_uq.run_select import find_optuna_best_params
-from solar_uq.zoo import SAT_ONLY_RUNS
-# Architectures outside the satellite-only registry (two-input fusion models and
-# ConvGraph) find their runs through zoo.canonical_run and yield
-# (input_a, input_b, y) batches.
-ZOO_ONLY = [a for a in zoo.ARCHS if a not in SAT_ONLY_RUNS]
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Multi-chain SGLD + R-hat/ESS",
+    p = argparse.ArgumentParser(description="Multi-chain SGLD with split-R-hat and ESS",
                                 formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--arch", required=True, choices=list(SAT_ONLY_RUNS) + ZOO_ONLY)
+    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
     p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
-    p.add_argument("--seed", type=int, default=42, help="Optuna source seed (warm-start checkpoint)")
+    p.add_argument("--seed", type=int, default=42, help="seed of the tuned run the chains start from")
     p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--optuna_version", default="v2", choices=["v1", "v2"])
-    p.add_argument("--warm_start_ckpt", default=None,
-                   help="explicit warm-start .pt (overrides the path stored in the Optuna "
-                        "summary, whose absolute path is machine-specific)")
+    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
+    p.add_argument("--arm", required=True, help="name of what is sampled and how; part of the run directory")
+    what = p.add_mutually_exclusive_group(required=True)
+    what.add_argument("--chain", type=int, help="run this chain (0 to n_chains - 1), or continue it")
+    what.add_argument("--combine", action="store_true", help="diagnose the finished chains")
     # multi-chain protocol
-    p.add_argument("--n_chains", type=int, default=4, help="independent chains (Daniel: 4)")
-    p.add_argument("--epochs", type=int, default=2500, help="epochs per chain (Daniel: 2500)")
+    p.add_argument("--n_chains", type=int, default=4)
+    p.add_argument("--epochs", type=int, default=2500, help="epochs per chain")
     p.add_argument("--burn_in", type=int, default=500, help="epochs discarded before diagnostics")
-    p.add_argument("--n_monitor", type=int, default=64, help="fixed val points whose predictions are tracked")
-    p.add_argument("--val_every", type=int, default=25, help="epochs between full-val RMSE_day records")
-    # parallel orchestration
-    p.add_argument("--chain_only", type=int, default=-1,
-                   help=">=0 runs ONLY that chain index and saves chain_{i}.npz into --run_dir (parallel mode)")
-    p.add_argument("--combine", action="store_true",
-                   help="load chain_*.npz from --run_dir and write diagnostics (no training)")
-    p.add_argument("--run_dir", default=None,
-                   help="explicit shared run dir for parallel chains / combine")
-    # SGLD hyperparameters (same meaning as scripts/uq/sgld.py)
+    p.add_argument("--n_monitor", type=int, default=64,
+                   help="daytime validation samples, evenly spread over the period, whose predictions are tracked")
+    p.add_argument("--val_every", type=int, default=25, help="epochs between full-validation RMSE_day records")
+    p.add_argument("--save_predictions", type=int, default=10,
+                   help="every N epochs after the burn-in, predict the whole validation and test splits: "
+                        "the draws that make the predictive band. 0 = only the monitored points")
+    p.add_argument("--ckpt_every", type=int, default=25, help="epochs between saved states of the chain")
+    # SGLD hyperparameters (solar_uq.sgld)
     p.add_argument("--sgld_lr", type=float, default=1e-8)
     p.add_argument("--sgld_lr_final", type=float, default=1e-9)
-    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
-    p.add_argument("--ticket", default=None,
-                   help="ticket_round{r}.pt from scripts/uq/lottery_ticket.py: warm-start from the pruned, "
-                        "trained subnetwork and sample only its surviving weights")
+    p.add_argument("--ticket_round", type=int, default=None,
+                   help="start from this round of the cell's lottery ticket and sample only its surviving weights")
     p.add_argument("--lora_rank", type=int, default=0,
                    help=">0: freeze the whole warm-started model and sample with SGLD only "
-                        "LoRA adapters of this rank on its last --lora_layers Linear layers "
-                        "(advisor, 2026-11-25). 0 = sample the weights themselves")
+                        "LoRA adapters of this rank on its last --lora_layers Linear layers. "
+                        "0 = sample the weights themselves")
     p.add_argument("--lora_layers", type=int, default=2,
                    help="how many of the last nn.Linear layers get an adapter (2 = the head)")
     p.add_argument("--lora_alpha", type=float, default=None,
                    help="LoRA scale numerator; default = rank, i.e. scale 1")
-    p.add_argument("--chain_data_order", action="store_true",
-                   help="give every chain its own minibatch order. Without it all chains see "
-                        "the same shuffles (the loader is seeded with --seed), which correlates "
-                        "them and can make R-hat look better than it is (found 2026-11-26)")
     p.add_argument("--sgld_schedule", default="poly", choices=["poly", "geom"])
     p.add_argument("--sgld_gamma", type=float, default=0.55)
     p.add_argument("--precond", action="store_true",
@@ -131,30 +118,14 @@ def parse_args() -> argparse.Namespace:
                         "correctly scaled by n_train, a threshold of 1.0 would clip every step")
     p.add_argument("--sgld_prior_precision", type=float, default=10.0,
                    help="precision of the zero-mean Gaussian prior on the sampled parameters")
-    p.add_argument("--ckpt_every", type=int, default=25,
-                   help="write a partial chain_{i}.npz every N epochs so a crash cannot "
-                        "discard days of sampling; 0 = only save when the chain finishes")
-    p.add_argument("--resume", action="store_true",
-                   help="continue each chain from <run_dir>/chain_<i>_state.pt (parameters, sampler "
-                        "state, step counter and trace, written every --ckpt_every epochs) when it exists")
-    p.add_argument("--save_predictions", type=int, default=0,
-                   help=">0 = every N epochs after the burn-in, predict the whole validation and test sets "
-                        "and keep the draws (W/m^2) in chain_<i>.npz, with the targets in targets.npz, so the "
-                        "predictive band can be scored. 0 = only the monitored points")
-    p.add_argument("--num_workers", type=int, default=0)
     p.add_argument("--day_threshold", type=float, default=20.0)
-    p.add_argument("--runs_root", default=None)
-    p.add_argument("--debug", action="store_true")
     return p.parse_args()
 
 
 @torch.no_grad()
 def _predict_subset(model, x_mon, normalizer, device):
     model.eval()
-    if isinstance(x_mon, (tuple, list)):
-        yhat = model(*[x.to(device, non_blocking=True) for x in x_mon])
-    else:
-        yhat = model(x_mon.to(device, non_blocking=True))
+    yhat = model(*[x.to(device, non_blocking=True) for x in x_mon])
     return normalizer.denormalize(yhat.detach().cpu().numpy())
 
 
@@ -166,34 +137,27 @@ def _predict_loader(model, loader, normalizer, device):
     return normalizer.denormalize(np.concatenate(out)).astype(np.float32)
 
 
-def _map_start(model, sampled, masks, lora_info, train_loader, val_loader, normalizer, DEVICE, two,
-               lik_scale, l1_reg, prior, args, chain_idx):
+def _map_start(model, sampled, masks, train_loader, val_loader, normalizer, DEVICE, lik_scale, prior, args, chain_idx):
     """Move the sampled parameters to the posterior mode before sampling.
 
     The warm-start checkpoint was early-stopped on validation, so it sits short of the
-    posterior mode, and the chains spent the whole protocol travelling towards it (pSGLD
-    on the El Paso MLP, 2026-12-15: train MSE 0.43 -> 0.34 and still falling at epoch
-    2500). Adam on the same negative log-posterior the sampler targets, with a cosine
-    decay so it settles. The pSGLD preconditioner is then adapted at the mode.
+    posterior mode and a chain can spend the whole protocol travelling towards it. Adam on the
+    same negative log-posterior the sampler targets, with a cosine decay so it settles. The pSGLD
+    preconditioner is then adapted at the mode.
     """
     opt = torch.optim.Adam(sampled, lr=args.map_lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.map_start_epochs)
     loss_fn = nn.MSELoss()
     t0 = time.time()
     for ep in range(args.map_start_epochs):
-        model.train()
-        if lora_info is not None:
-            lora.freeze_norm_stats(model)
+        sampling_mode(model)
         tl = []
-        for batch in train_loader:
-            *xs, y = batch
+        for *xs, y in train_loader:
             xs = [x.to(DEVICE, non_blocking=True) for x in xs]
             y = y.to(DEVICE, non_blocking=True)
             opt.zero_grad(set_to_none=True)
             mse = loss_fn(model(*xs), y)
             loss = lik_scale * mse + 0.5 * prior * sum((p ** 2).sum() for p in sampled)
-            if l1_reg > 0.0:
-                loss = loss + l1_reg * sum(p.abs().sum() for p in sampled)
             loss.backward()
             opt.step()
             if masks is not None:
@@ -203,37 +167,51 @@ def _map_start(model, sampled, masks, lora_info, train_loader, val_loader, norma
             tl.append(mse.item())
         sched.step()
         if ep % 25 == 0 or ep == args.map_start_epochs - 1:
-            vm = eval_model(model, val_loader, normalizer, args.day_threshold, DEVICE, fusion=two)
+            vm = eval_model(model, val_loader, normalizer, args.day_threshold, DEVICE)
             print(f"    [chain {chain_idx}] MAP ep {ep:04d}/{args.map_start_epochs} train={np.mean(tl):.4f} "
                   f"val_rmse_day={vm['rmse_day']:.1f} ({time.time()-t0:.0f}s)", flush=True)
 
 
-def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
-              train_loader, val_loader, x_mon, normalizer, n_train, run_dir=None, pred_loaders=None):
+def _head_only(model, train_loader, val_loader, x_mon, pred_loaders, device):
+    """The head of a network with adapters and its loaders, reading the frozen features (solar_uq.lora).
+
+    The features are computed on ``device``; the chain then runs on the CPU, where steps this small are
+    faster than on the card."""
+    sampling_mode(model)
+    head = lora.Head(model)
+    loaders = dict(train=train_loader, val=val_loader, **({"test": pred_loaders["test"]} if pred_loaders else {}))
+    stored = {name: lora.frozen_features(model, head, DataLoader(
+                  dl.dataset, batch_size=256, num_workers=dl.num_workers,
+                  multiprocessing_context=dl.multiprocessing_context), device) for name, dl in loaders.items()}
+    monitored, _ = lora.frozen_features(model, head, [(*x_mon, torch.zeros(len(x_mon[0])))], device)
+    train = lora.Batches(*stored.pop("train"), train_loader.batch_size, train_loader.generator)
+    evaluate = {name: lora.Batches(*xy, 4096) for name, xy in stored.items()}
+    return head.cpu(), train, evaluate["val"], (monitored,), evaluate if pred_loaders else None
+
+
+def run_chain(chain_idx, args, make_model, ckpt, DEVICE,
+              train_loader, val_loader, x_mon, normalizer, n_train, run_dir=None, pred_loaders=None, ticket=None):
     """Run one SGLD chain; return per-epoch monitored preds + scalar traces."""
-    seed_everything(args.seed * 1000 + 17 * (chain_idx + 1))   # chain-specific RNG
-    if args.chain_data_order:
-        train_loader.generator.manual_seed(args.seed * 1000 + 17 * (chain_idx + 1))
-    two = getattr(args, "_two_input", False)
-    model = zoo.build_model(args.arch, best_params, args.patch, L,
-                            getattr(args, "_d_tab", 0), args.k_neighbors).to(DEVICE)
+    # Its own noise and its own minibatch order: chains that share the shuffles are correlated, and
+    # R-hat then looks better than it is.
+    seed_everything(args.seed * 1000 + 17 * (chain_idx + 1))
+    train_loader.generator.manual_seed(args.seed * 1000 + 17 * (chain_idx + 1))
+    model = make_model().to(DEVICE)
     masks = None
-    if args.ticket:
+    if ticket is not None:
         # Pruned subnetwork: start from its trained weights and keep the removed
         # ones at exactly zero, so the chain samples the posterior restricted to
         # the surviving coordinates.
-        tk = torch.load(args.ticket, map_location=DEVICE, weights_only=False)
-        model = input_std.wrap_like(model, tk["model_state"]).to(DEVICE)   # tickets from --input_std
+        tk = torch.load(ticket, map_location=DEVICE, weights_only=False)
         model.load_state_dict(tk["model_state"])
         named = dict(model.named_parameters())
         masks = [(named[n], m.to(DEVICE)) for n, m in tk["masks"].items()]
     else:
-        state = torch.load(mean_ckpt_path, map_location=DEVICE, weights_only=True)
-        model.load_state_dict(state["model_state"] if "model_state" in state else state)
+        zoo.load_state(model, ckpt)
 
     lora_info = None
     if args.lora_rank > 0:
-        # Everything frozen except the adapters (advisor, 2026-11-25). B starts at 0, so
+        # Everything frozen except the adapters. B starts at 0, so
         # the chain starts exactly at the warm-start function.
         lora_info = lora.apply_lora(model, args.lora_rank, args.lora_layers, args.lora_alpha)
         model.to(DEVICE)
@@ -241,10 +219,14 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
         print(f"    [chain {chain_idx}] LoRA r={args.lora_rank} on {lora_info} | sampled params "
               f"{sum(p.numel() for p in sampled)} of {sum(p.numel() for p in model.parameters())}",
               flush=True)
+        model, train_loader, val_loader, x_mon, pred_loaders = _head_only(
+            model, train_loader, val_loader, x_mon, pred_loaders, DEVICE)
+        if DEVICE == "cuda":
+            torch.cuda.empty_cache()
+        DEVICE = "cpu"
     else:
         sampled = list(model.parameters())
 
-    l1_reg = float(best_params.get("l1_reg", 0.0))
     sgld_wd = args.sgld_prior_precision
 
     loss_fn = nn.MSELoss()
@@ -254,14 +236,14 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
     sampled_ids = {id(p) for p in sampled}
     n_pruned = sum(int((m == 0).sum()) for p, m in (masks or []) if id(p) in sampled_ids)
     target = {"prior_precision": sgld_wd, "sigma2_normalised": args.sgld_sigma2, "n_train": n_train,
-              "likelihood_scale": lik_scale, "l1_reg": l1_reg, "clip_grad_norm": args.clip_grad_norm,
-              "dropout": active_dropout(model),
+              "likelihood_scale": lik_scale, "clip_grad_norm": args.clip_grad_norm,
+              "network": "deterministic: no dropout, BatchNorm statistics fixed at the starting model",
               "n_sampled_params": sum(p.numel() for p in sampled) - n_pruned}
     state_path = run_dir / f"chain_{chain_idx}_state.pt" if run_dir is not None else None
-    resume = bool(args.resume and state_path is not None and state_path.is_file())
+    resume = state_path is not None and state_path.is_file()
     if args.map_start_epochs > 0 and not resume:
-        _map_start(model, sampled, masks, lora_info, train_loader, val_loader, normalizer, DEVICE, two,
-                   lik_scale, l1_reg, sgld_wd, args, chain_idx)
+        _map_start(model, sampled, masks, train_loader, val_loader, normalizer, DEVICE, lik_scale, sgld_wd, args,
+                   chain_idx)
 
     total_steps = (args.burn_in if args.hold_lr_after_burn_in else args.epochs) * max(1, len(train_loader))
     opt = SGLD(sampled, lr=args.sgld_lr, weight_decay=sgld_wd,
@@ -270,13 +252,12 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
                precond_freeze=(args.precond_freeze_epochs if args.precond_freeze_epochs is not None
                                else args.burn_in) * max(1, len(train_loader)) if args.precond else None)
 
-    n_mon_ = (x_mon[0] if isinstance(x_mon, (tuple, list)) else x_mon).shape[0]
-    mon_preds = np.empty((args.epochs, n_mon_), dtype=np.float64)
+    mon_preds = np.empty((args.epochs, len(x_mon[0])), dtype=np.float64)
     val_rmse_day = []   # (epoch_recorded, value)
     draws = {"eps": [], "val": [], "test": []} if pred_loaders else None
     start_ep, t_prev = 0, 0.0
     if resume:
-        st = torch.load(state_path, map_location=DEVICE, weights_only=True)
+        st = torch.load(state_path, map_location="cpu", weights_only=True)
         model.load_state_dict(st["model"])
         opt.load_state_dict(st["opt"])
         opt._t = int(st["t"])
@@ -289,24 +270,18 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
         # A fresh noise stream and minibatch order for the continuation: reusing the chain's
         # initial seed would replay the noise of its first epochs.
         seed_everything(args.seed * 1000 + 17 * (chain_idx + 1) + 7919 * start_ep)
-        if args.chain_data_order:
-            train_loader.generator.manual_seed(args.seed * 1000 + 17 * (chain_idx + 1) + 7919 * start_ep)
+        train_loader.generator.manual_seed(args.seed * 1000 + 17 * (chain_idx + 1) + 7919 * start_ep)
         print(f"    [chain {chain_idx}] resumed at epoch {start_ep} from {state_path.name}", flush=True)
     t0 = time.time() - t_prev
     for ep in range(start_ep, args.epochs):
-        model.train()
-        if lora_info is not None:
-            lora.freeze_norm_stats(model)
+        sampling_mode(model)
         tl = []
-        for batch in train_loader:
-            *xs, y = batch
+        for *xs, y in train_loader:
             xs = [x.to(DEVICE, non_blocking=True) for x in xs]
             y = y.to(DEVICE, non_blocking=True)
             opt.zero_grad(set_to_none=True)
             mse = loss_fn(model(*xs), y)                # mean MSE, normalised units
             loss = lik_scale * mse                        # -log likelihood over the dataset
-            if l1_reg > 0.0:
-                loss = loss + l1_reg * sum(p.abs().sum() for p in sampled)
             loss.backward()
             if args.clip_grad_norm > 0:
                 torch.nn.utils.clip_grad_norm_(sampled, args.clip_grad_norm)
@@ -315,21 +290,19 @@ def run_chain(chain_idx, args, best_params, mean_ckpt_path, L, DEVICE,
                 with torch.no_grad():
                     for p_, m_ in masks:
                         p_.mul_(m_.to(p_.dtype))
-            tl.append(mse.item())                         # log the raw MSE, comparable across runs
+            tl.append(mse.detach())                       # log the raw MSE, comparable across runs
         mon_preds[ep] = _predict_subset(model, x_mon, normalizer, DEVICE)
         if draws is not None and ep >= args.burn_in and (ep + 1 - args.burn_in) % args.save_predictions == 0:
             draws["eps"].append(ep)
             for k in ("val", "test"):
                 draws[k].append(_predict_loader(model, pred_loaders[k], normalizer, DEVICE))
         if ep % args.val_every == 0 or ep == args.epochs - 1:
-            vm = eval_model(model, val_loader, normalizer, args.day_threshold, DEVICE, fusion=two)
+            vm = eval_model(model, val_loader, normalizer, args.day_threshold, DEVICE)
             val_rmse_day.append((ep, float(vm["rmse_day"])))
             print(f"    [chain {chain_idx}] ep {ep:04d}/{args.epochs} "
-                  f"train={np.mean(tl):.4f} val_rmse_day={vm['rmse_day']:.1f} "
+                  f"train={torch.stack(tl).mean().item():.4f} val_rmse_day={vm['rmse_day']:.1f} "
                   f"({time.time()-t0:.0f}s)", flush=True)
-        # Partial checkpoint: the sampled trace is the result here, and it used to live
-        # only in RAM until all chains were done (days). Writing it as we go means a
-        # crash costs at most ckpt_every epochs of one chain.
+        # A crash costs at most ckpt_every epochs of one chain.
         if run_dir is not None and args.ckpt_every > 0 and (ep + 1) % args.ckpt_every == 0:
             _save_chain_npz(run_dir, chain_idx,
                             {"mon_preds": mon_preds[:ep + 1], "val_rmse_day": val_rmse_day,
@@ -379,37 +352,44 @@ def _save_chain_npz(run_dir: Path, idx: int, res: dict, done: bool = True) -> No
     tmp.replace(run_dir / f"chain_{idx}.npz")   # rename -> never a half-written npz
 
 
-def _load_chains(run_dir: Path, n_chains: int) -> list:
+def _load_chains(run_dir: Path, n_chains: int) -> list[dict]:
     chains = []
     for c in range(n_chains):
         f = run_dir / f"chain_{c}.npz"
-        if not f.exists():
-            print(f"  [combine] missing {f.name}, skipping")
-            continue
+        if not f.is_file():
+            raise SystemExit(f"chain {c} has not started: {f}")
         d = np.load(f)
-        mon = d["mon_preds"]
-        if "complete" in d and not bool(d["complete"][0]):
-            print(f"  [combine] WARNING {f.name} is a PARTIAL trace "
-                  f"({mon.shape[0]} epochs) - the chain did not finish", flush=True)
-        chains.append({"mon_preds": mon,
+        if not bool(d["complete"][0]):
+            raise SystemExit(f"chain {c} is at epoch {int(d['epochs_done'][0])}: run it to the end first")
+        chains.append({"mon_preds": d["mon_preds"],
                        "val_rmse_day": list(zip(d["val_eps"].tolist(), d["val_vals"].tolist())),
-                       "seconds": float(d["seconds"][0]),
-                       "target": json.loads(str(d["target"])) if "target" in d else None,
-                       "provenance": json.loads(str(d["provenance"])) if "provenance" in d else None})
+                       "seconds": float(d["seconds"][0]), "target": json.loads(str(d["target"])),
+                       "provenance": json.loads(str(d["provenance"])),
+                       **{k: d[k] for k in ("val_draws", "test_draws") if k in d}})
     return chains
 
 
-def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hours, mean_ckpt_path):
-    """Cross-chain R-hat/ESS on the monitored predictive function + figure + summary."""
-    # clamp burn-in to the actual recorded length (robust when chains ran fewer
-    # epochs than args.epochs, e.g. an interrupted or debug chain)
-    actual_epochs = min(ch["mon_preds"].shape[0] for ch in chains)
-    bi = min(args.burn_in, max(0, actual_epochs - 4))
+def _predictive_band(chains, run_dir, meta, thr) -> dict:
+    """Pool the draws of every chain, save the band of each split and score it."""
+    targets, out = np.load(run_dir / "targets.npz"), {}
+    for split in ("val", "test"):
+        draws, y = np.concatenate([ch[f"{split}_draws"] for ch in chains]), targets[f"y_{split}"]
+        np.savez_compressed(run_dir / f"{split}_pred.npz", y=y, mu=draws.mean(0), sigma_epi=draws.std(0))
+        out[f"final_{split}"] = ensemble_metrics(y, draws, thr)
+        out[f"final_{split}"]["skill_day_vs_persistence"] = skill_score(
+            out[f"final_{split}"]["rmse_day"], meta[f"persistence_{split}_rmse_day"])
+    return out
+
+
+def diagnose(args, chains, run_dir, meta):
+    """Cross-chain R-hat and ESS on the monitored predictive function, figure, band and summary."""
+    baseline_rmse_day = meta["persistence_val_rmse_day"]
+    actual_epochs = chains[0]["mon_preds"].shape[0]
+    bi = args.burn_in
     mon = np.stack([ch["mon_preds"][bi:actual_epochs] for ch in chains], axis=0)   # (M, N, n_mon)
-    rhat = np.asarray(split_rhat(mon))
-    ess = np.asarray(ess_bulk(mon))
-    rhat = rhat[np.isfinite(rhat)]
-    ess = ess[np.isfinite(ess)]
+    # A point without a finite value (a chain diverged or never moved) counts as not converged.
+    rhat = np.nan_to_num(split_rhat(mon), nan=np.inf, posinf=np.inf)
+    ess = np.nan_to_num(ess_bulk(mon), nan=0.0)
 
     # scalar chain: full-val RMSE_day trace (common record grid across chains)
     rec_len = min(len(ch["val_rmse_day"]) for ch in chains)
@@ -423,7 +403,7 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
     ok_rhat = bool(np.all(rhat < 1.1))
     # R-hat says whether the chains agree, not whether they stayed near the solution they
     # started from; a chain that left it is the first sign of a wrong target or step.
-    left = [bool(v[-1] > 1.2 * v[0]) for v in vtrace]
+    left = [not v[-1] <= 1.2 * v[0] for v in vtrace]      # also true of a forecast that is no longer finite
     print("\n" + "=" * 70)
     print(f"MULTI-CHAIN SGLD DIAGNOSTICS — {args.arch} {args.site} h{args.hours_ahead} "
           f"({len(chains)} chains)")
@@ -437,62 +417,41 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
     verdict = ("chains mix to a common stationary predictive dist (R-hat<1.1)"
                if ok_rhat and abs(drift) < 0.1 * baseline_rmse_day
                else "chains NOT stationary / diverge (R-hat>=1.1 or large drift) "
-                    "-> SGLD does not converge on this net")
+                    "-> SGLD does not converge on this network")
     print(f"  VERDICT: {verdict}")
     if any(left):
         print(f"  WARNING: {sum(left)} of {len(left)} chains end >20 % above their first validation RMSE_day; "
               "check the likelihood scale, the prior and the step before reading this as a result")
     print("=" * 70)
 
-    try:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        M = len(chains)
-        fig, ax = plt.subplots(1, 3, figsize=(15, 4.2))
-        xs = [e for e, _ in chains[0]["val_rmse_day"][:rec_len]]
-        for c in range(M):
-            ax[0].plot(xs, vtrace[c], lw=1.0, alpha=0.85, label=f"chain {c}")
-        ax[0].axhline(baseline_rmse_day, color="k", ls="--", lw=1, label="persistence")
-        ax[0].axvline(bi, color="r", ls=":", lw=1, label="burn-in end")
-        ax[0].set_title(f"(a) Val RMSE_day per chain (R-hat={rhat_val:.2f})")
-        ax[0].set_xlabel("epoch"); ax[0].set_ylabel("val RMSE_day"); ax[0].legend(fontsize=7)
-        for c in range(M):
-            ax[1].plot(mon[c, :, 0], lw=0.6, alpha=0.8)
-        ax[1].set_title("(b) Monitored prediction #0 (post burn-in)")
-        ax[1].set_xlabel("post-burn-in epoch"); ax[1].set_ylabel("pred (W/m²)")
-        ax[2].hist(rhat, bins=30, color="tab:blue", alpha=0.75)
-        ax[2].axvline(1.1, color="r", ls=":", lw=1.2, label="1.1")
-        ax[2].axvline(1.01, color="g", ls=":", lw=1.2, label="1.01")
-        ax[2].set_title(f"(c) R-hat over {len(rhat)} monitored preds")
-        ax[2].set_xlabel("split-R-hat"); ax[2].legend(fontsize=8)
-        fig.suptitle(f"Multi-chain SGLD ({M}×{args.epochs}ep) — {args.arch} "
-                     f"{args.site} h{args.hours_ahead}: max R-hat {rhat.max():.2f}, min ESS {ess.min():.0f}",
-                     fontweight="bold")
-        fig.tight_layout()
-        fig.savefig(run_dir / "diagnostics.png", dpi=130, bbox_inches="tight")
-    except Exception as e:
-        print(f"[fig] skipped ({e})")
+    M = len(chains)
+    fig, ax = plt.subplots(1, 3, figsize=(15, 4.2))
+    xs = [e for e, _ in chains[0]["val_rmse_day"][:rec_len]]
+    for c in range(M):
+        ax[0].plot(xs, vtrace[c], lw=1.0, alpha=0.85, label=f"chain {c}")
+    ax[0].axhline(baseline_rmse_day, color="k", ls="--", lw=1, label="persistence")
+    ax[0].axvline(bi, color="r", ls=":", lw=1, label="burn-in end")
+    ax[0].set_title(f"(a) Val RMSE_day per chain (R-hat={rhat_val:.2f})")
+    ax[0].set_xlabel("epoch"); ax[0].set_ylabel("val RMSE_day"); ax[0].legend(fontsize=7)
+    for c in range(M):
+        ax[1].plot(mon[c, :, 0], lw=0.6, alpha=0.8)
+    ax[1].set_title("(b) Monitored prediction #0 (post burn-in)")
+    ax[1].set_xlabel("post-burn-in epoch"); ax[1].set_ylabel("pred (W/m²)")
+    ax[2].hist(rhat[np.isfinite(rhat)], bins=30, color="tab:blue", alpha=0.75)
+    ax[2].axvline(1.1, color="r", ls=":", lw=1.2, label="1.1")
+    ax[2].axvline(1.01, color="g", ls=":", lw=1.2, label="1.01")
+    ax[2].set_title(f"(c) R-hat over {len(rhat)} monitored preds")
+    ax[2].set_xlabel("split-R-hat"); ax[2].legend(fontsize=8)
+    fig.suptitle(f"Multi-chain SGLD ({M}×{args.epochs}ep) — {args.arch} "
+                 f"{args.site} h{args.hours_ahead}: max R-hat {rhat.max():.2f}, min ESS {ess.min():.0f}",
+                 fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(run_dir / "diagnostics.png", dpi=130, bbox_inches="tight")
 
     summary = {
-        "arch": args.arch, "site": args.site, "seed": args.seed,
-        "optuna_version": args.optuna_version, "n_chains_used": len(chains),
-        "temporal": {"horizon_hours": horizon_hours, "history_steps": L, "horizon_steps_H": H},
-        "protocol": {"n_chains": args.n_chains, "epochs": args.epochs, "burn_in": args.burn_in,
-                     "n_monitor": n_mon, "val_every": args.val_every,
-                     "sgld_lr": args.sgld_lr, "sgld_lr_final": args.sgld_lr_final,
-                     "sgld_schedule": args.sgld_schedule, "sgld_gamma": args.sgld_gamma,
-                     "hold_lr_after_burn_in": bool(args.hold_lr_after_burn_in),
-                     "save_predictions": args.save_predictions,
-                     "warm_start_ckpt": paths.rel(mean_ckpt_path), "parallel": True,
-                     "chain_data_order": bool(args.chain_data_order),
-                     "map_start": ({"epochs": args.map_start_epochs, "lr": args.map_lr}
-                                   if args.map_start_epochs > 0 else None),
-                     "precond": ({"freeze_epochs": args.precond_freeze_epochs if args.precond_freeze_epochs
-                                  is not None else args.burn_in} if args.precond else None)},
-        "ticket": args.ticket,
-        "lora": ({"rank": args.lora_rank, "n_last_linear": args.lora_layers,
-                  "alpha": args.lora_alpha or args.lora_rank} if args.lora_rank > 0 else None),
+        "provenance": provenance(), "method": "sgld", **{k: meta[k] for k in (
+            "arch", "site", "hours_ahead", "seed", "arm", "source_runs", "ticket", "protocol")},
+        **(_predictive_band(chains, run_dir, meta, args.day_threshold) if "test_draws" in chains[0] else {}),
         "diagnostics": {
             "pred_rhat_max": float(rhat.max()), "pred_rhat_median": float(np.median(rhat)),
             "pred_ess_min": float(ess.min()), "pred_ess_median": float(np.median(ess)),
@@ -504,158 +463,97 @@ def diagnose(args, chains, baseline_rmse_day, run_dir, n_mon, L, H, horizon_hour
         },
         "target": chains[0].get("target"),
         "chain_provenance": [ch.get("provenance") for ch in chains],
-        "provenance": provenance(),
         "chain_seconds": [ch["seconds"] for ch in chains],
     }
-    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
-    print(f"\nSaved → {run_dir}")
+    save_json(run_dir / "summary.json", summary)
+    print(f"\nSaved -> {paths.rel(run_dir)}")
+
+
+def ticket_file(args) -> Path:
+    """The requested round of the newest complete lottery run of the cell."""
+    runs = [r for r in derived_runs(f"{args.arch}_lottery", args.site, args.hours_ahead, args.seed)
+            if len(r["rounds"]) > args.ticket_round and not r["rounds"][args.ticket_round]["collapsed"]]
+    if not runs:
+        raise SystemExit(f"NO_TICKET {args.arch} {args.site} h{args.hours_ahead} s{args.seed}: no trained round {args.ticket_round}")
+    return runs[-1]["run_dir"] / f"ticket_round{args.ticket_round}.pt"
 
 
 def main():
     args = parse_args()
-    DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-    horizon_hours = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
-    cfg = SAT_ONLY_RUNS.get(args.arch, {"v1": zoo.ARCHS.get(args.arch, {}).get("runs"),
-                                    "v2": zoo.ARCHS.get(args.arch, {}).get("runs"), "dataset": "zoo"})
+    cell = zoo.canonical_run(args.arch, args.site, args.hours_ahead, args.seed, need_ckpt=not args.combine)
+    run_dir = sgld_dir(cell, args.arch, args.arm)
+    protocol = {k: v for k, v in vars(args).items() if k not in (
+        "arch", "site", "hours_ahead", "seed", "arm", "chain", "combine", "ckpt_every", "day_threshold")}
 
-    # ---- combine mode: no data/training, just load per-chain npz + diagnose ----
     if args.combine:
-        if not args.run_dir:
-            raise SystemExit("--combine requires --run_dir")
-        run_dir = Path(args.run_dir)
         meta = json.loads((run_dir / "meta.json").read_text())
-        chains = _load_chains(run_dir, args.n_chains)
-        if len(chains) < 2:
-            raise SystemExit(f"need >=2 chains to combine, found {len(chains)}")
-        diagnose(args, chains, meta["persistence_val_rmse_day"], run_dir,
-                 meta["n_monitor"], meta["L"], meta["H"], meta["horizon_hours"],
-                 meta["warm_start_ckpt"])
+        for name, value in meta["protocol"].items():      # as the chains were run
+            setattr(args, name, value)
+        return diagnose(args, _load_chains(run_dir, args.n_chains), run_dir, meta)
+
+    npz = run_dir / f"chain_{args.chain}.npz"
+    if npz.is_file() and bool(np.load(npz)["complete"][0]):
+        print(f"chain {args.chain} is already complete: {paths.rel(npz)}")
         return
-
-    print(f"\nMULTI-CHAIN SGLD | arch={args.arch} optuna={args.optuna_version} "
-          f"site={args.site} h={args.hours_ahead} seed={args.seed} device={DEVICE} "
-          f"{'chain_only='+str(args.chain_only) if args.chain_only >= 0 else 'all-sequential'}")
-    print(f"  chains={args.n_chains} epochs={args.epochs} burn_in={args.burn_in} "
-          f"| lr {args.sgld_lr:.1e}->{args.sgld_lr_final:.1e} poly(gamma={args.sgld_gamma})"
-          f"{' over the burn-in, then constant' if args.hold_lr_after_burn_in else ''}"
-          f"{' | pSGLD' if args.precond else ''}", flush=True)
-
-    DATASET_ROOT = paths.MANIFESTS
-    PATCHES_ROOT = paths.patch_dir(args.site, args.patch)
-    OPTUNA_ROOT = paths.RUNS / cfg[args.optuna_version]
-    OUT_ROOT = Path(args.runs_root) if args.runs_root else paths.RUNS / f"{args.arch}_sgld_multichain"
-    OUT_ROOT.mkdir(parents=True, exist_ok=True)
-    SITE_DIR = DATASET_ROOT / args.site / f"h{args.hours_ahead}"
-    assert SITE_DIR.exists() and PATCHES_ROOT.exists()
-    preload_patch_cache(PATCHES_ROOT)
-
-    if args.arch in ZOO_ONLY:
-        cell = zoo.canonical_run(args.arch, args.site, args.hours_ahead, args.seed)
-        best_params, found_ckpt = cell["best_params"], (str(cell["ckpt"]) if cell["ckpt"] else None)
-    else:
-        best_params, found_ckpt = find_optuna_best_params(OPTUNA_ROOT, args.site, horizon_hours, args.seed)
-    if args.ticket and found_ckpt is None:
-        found_ckpt = args.ticket          # the ticket carries its own weights
-    mean_ckpt_path = args.warm_start_ckpt or found_ckpt
-    if mean_ckpt_path is None or not Path(mean_ckpt_path).exists():
-        raise FileNotFoundError(
-            f"No usable warm-start checkpoint. found={found_ckpt} override={args.warm_start_ckpt}. "
-            "Pass --warm_start_ckpt pointing to the .pt on this machine.")
-
-    with open(SITE_DIR / "dataset_meta.json", encoding="utf-8") as f:
-        meta = json.load(f)
-    H = int(meta["horizon_steps"])
-    train_man = pd.read_parquet(SITE_DIR / "manifest_train.parquet")
-    val_man = pd.read_parquet(SITE_DIR / "manifest_val.parquet")
-    test_man = pd.read_parquet(SITE_DIR / "manifest_test.parquet")
-    L = read_history_steps_from_manifest(train_man)
-
-    if args.debug:
-        train_man = train_man.sample(n=400, random_state=args.seed).reset_index(drop=True)
-        val_man = val_man.sample(n=160, random_state=args.seed).reset_index(drop=True)
-        test_man = test_man.sample(n=160, random_state=args.seed).reset_index(drop=True)
-        args.epochs, args.burn_in, args.val_every = 12, 4, 2
-        args.n_monitor = 32
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    ticket = ticket_file(args) if args.ticket_round is not None else None
+    # A ticket carries its own weights and the configuration they belong to.
+    best_params = torch.load(ticket, map_location="cpu", weights_only=False)["best_params"] if ticket \
+        else cell["best_params"]
+    print(f"\nSGLD | {args.arch} {args.site} h{args.hours_ahead} s{args.seed} | arm {args.arm} | chain {args.chain} "
+          f"| {device} | from {ticket.relative_to(paths.RUNS) if ticket else cell['run_dir'].name}\n  {protocol}", flush=True)
 
     seed_everything(args.seed)
-    ground = pd.read_parquet(paths.ground_parquet(args.site))
-    baseline_val = eval_persistence(val_man, ground, args.day_threshold)
-    normalizer = TargetNormalizer.from_train(train_man["y"].astype(float).to_numpy())
-
-    args._two_input = zoo.ARCHS.get(args.arch, {}).get("two_input", False)
-    if args.arch in ZOO_ONLY:
-        if args.debug:
-            raise SystemExit("--debug is not supported for zoo architectures")
-        D = zoo.build_data(args.arch, args.site, args.hours_ahead, args.seed, args.patch,
-                           args.k_neighbors, args.day_threshold)
-        train_ds, val_ds, test_ds = D["train"], D["val"], D["test"]
-        normalizer, args._d_tab = D["normalizer"], D["d_tab"]
-        baseline_val = D["baseline_val"]
-    else:
-        DS = GraphSeqDataset if cfg["dataset"] == "graph" else PatchSeqDataset
-        train_ds = DS(train_man, PATCHES_ROOT, normalizer)
-        val_ds = DS(val_man, PATCHES_ROOT, normalizer)
-        test_ds = DS(test_man, PATCHES_ROOT, normalizer) if args.save_predictions > 0 else None
-        if args.arch == "mlp":
-            # FlatMLP only consumes the spatial mean of each patch; cache it once
-            # so an epoch is seconds instead of ~500 s (see MeanPatchCache).
-            from solar_uq.data import MeanPatchCache
-            print("  [mlp] cacheando medias espaciales de los parches ...")
-            train_ds, val_ds = MeanPatchCache(train_ds), MeanPatchCache(val_ds)
-            test_ds = MeanPatchCache(test_ds) if test_ds is not None else None
-    batch_size = int(best_params.get("batch_size", 32))
-    train_loader = make_loader(train_ds, batch_size, shuffle=True, num_workers=args.num_workers, seed=args.seed, device=DEVICE)
-    val_loader = make_loader(val_ds, batch_size, shuffle=False, num_workers=0, seed=args.seed, device=DEVICE)
+    D = zoo.build_data(args.arch, args.site, args.hours_ahead, args.seed, args.patch, args.k_neighbors,
+                       args.day_threshold)
+    train_ds, val_ds, test_ds, normalizer = D["train"], D["val"], D["test"], D["normalizer"]
+    zoo.freeze_inputs(train_ds)
+    if ticket is None:
+        zoo.load_canonical(args.arch, cell, D, args.patch, args.k_neighbors, device)      # stops if it is not the tuned model
+    batch_size = int(best_params["batch_size"])
+    train_loader = make_loader(train_ds, batch_size, shuffle=True, num_workers=zoo.loader_workers(args.arch),
+                               seed=args.seed, device=device)
+    val_loader = make_loader(val_ds, batch_size, shuffle=False, num_workers=0, seed=args.seed, device=device)
     pred_loaders = None
     if args.save_predictions > 0:
-        pred_loaders = {k: make_loader(ds, 256, shuffle=False, num_workers=0, seed=args.seed, device=DEVICE)
+        pred_loaders = {k: make_loader(ds, 256, shuffle=False, num_workers=0, seed=args.seed, device=device)
                         for k, ds in (("val", val_ds), ("test", test_ds))}
 
-    n_mon = min(args.n_monitor, len(val_ds))
-    if args._two_input:
-        items = [val_ds[i] for i in range(n_mon)]
-        x_mon = tuple(torch.stack([it[k] for it in items], dim=0) for k in range(len(items[0]) - 1))
-    else:
-        x_mon = torch.stack([val_ds[i][0] for i in range(n_mon)], dim=0)
-    print(f"  H={H} L={L} | warm-start={Path(mean_ckpt_path).name} | n_monitor={n_mon} "
-          f"| persistence val_rmse_day={baseline_val['rmse_day']:.1f}", flush=True)
+    day = np.flatnonzero(normalizer.denormalize(np.asarray(val_ds.y)) >= args.day_threshold)
+    n_mon = min(args.n_monitor, len(day))
+    items = [val_ds[int(i)] for i in day[np.linspace(0, len(day) - 1, n_mon).round().astype(int)]]
+    x_mon = tuple(torch.stack(xs) for xs in list(zip(*items))[:-1])
 
-    # resolve the shared run dir (parallel chains + combine all point here)
-    if args.run_dir:
-        run_dir = Path(args.run_dir)
-    else:
-        run_ts = pd.Timestamp.now("UTC").strftime("%Y%m%d_%H%M%S")
-        run_dir = OUT_ROOT / f"{args.site}_H{H}_L{L}_P{args.patch}_seed{args.seed}_{run_ts}"
+    # The first chain to start writes what the run is; a chain with other settings must not join it.
+    meta = json.loads(json.dumps(dict(
+        arch=args.arch, site=args.site, hours_ahead=args.hours_ahead, seed=args.seed, arm=args.arm,
+        source_runs={args.seed: cell["run_dir"].name}, ticket=paths.rel(ticket) if ticket else None, protocol=protocol,
+        n_monitor=n_mon, persistence_val_rmse_day=D["baseline_val"]["rmse_day"],
+        persistence_test_rmse_day=D["baseline_test"]["rmse_day"])))
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "meta.json").write_text(json.dumps({
-        "persistence_val_rmse_day": baseline_val["rmse_day"], "n_monitor": n_mon,
-        "L": L, "H": H, "horizon_hours": horizon_hours, "warm_start_ckpt": paths.rel(mean_ckpt_path)}))
-    if pred_loaders is not None:
-        y = {f"y_{k}": normalizer.denormalize(np.concatenate([b[-1].numpy().reshape(-1) for b in ld]))
-             .astype(np.float32) for k, ld in pred_loaders.items()}
-        np.savez_compressed(run_dir / "targets.npz", **y, day_threshold=np.array([args.day_threshold]))
+    mine = run_dir / f"meta_{args.chain}.tmp"
+    save_json(mine, meta)
+    try:
+        os.link(mine, run_dir / "meta.json")            # appears complete, and fails if it is already there
+    except FileExistsError:
+        if json.loads((run_dir / "meta.json").read_text()) != meta:
+            raise SystemExit(f"{paths.rel(run_dir)} holds chains with other settings: use another --arm name")
+    finally:
+        mine.unlink()
+    if pred_loaders is not None and not (run_dir / "targets.npz").is_file():
+        y = {f"y_{k}": normalizer.denormalize(np.asarray(ds.y)).astype(np.float32)
+             for k, ds in (("val", val_ds), ("test", test_ds))}
+        np.savez_compressed(run_dir / f"targets_{args.chain}.tmp.npz", **y)
+        (run_dir / f"targets_{args.chain}.tmp.npz").replace(run_dir / "targets.npz")
 
-    # ---- parallel: run ONLY one chain, save its npz, exit ----
-    if args.chain_only >= 0:
-        res = run_chain(args.chain_only, args, best_params, mean_ckpt_path, L, DEVICE,
-                        train_loader, val_loader, x_mon, normalizer, len(train_ds),
-                        run_dir=run_dir, pred_loaders=pred_loaders)
-        _save_chain_npz(run_dir, args.chain_only, res)
-        (run_dir / f"chain_{args.chain_only}_state.pt").unlink(missing_ok=True)   # the npz is final
-        print(f"[chain {args.chain_only}] done in {res['seconds']:.0f}s → {run_dir}/chain_{args.chain_only}.npz",
-              flush=True)
-        return
+    def make_model():
+        return zoo.build_model(args.arch, best_params, args.patch, D["L"], D["d_tab"], args.k_neighbors)
 
-    # ---- default: all chains sequentially in one process ----
-    chains = []
-    for c in range(args.n_chains):
-        print(f"\n  === chain {c+1}/{args.n_chains} ===", flush=True)
-        res = run_chain(c, args, best_params, mean_ckpt_path, L, DEVICE,
-                        train_loader, val_loader, x_mon, normalizer, len(train_ds),
-                        run_dir=run_dir, pred_loaders=pred_loaders)
-        _save_chain_npz(run_dir, c, res)      # on disk before the next chain starts
-        chains.append(res)
-    diagnose(args, chains, baseline_val["rmse_day"], run_dir, n_mon, L, H, horizon_hours, mean_ckpt_path)
+    res = run_chain(args.chain, args, make_model, cell["ckpt"], device, train_loader, val_loader, x_mon, normalizer,
+                    len(train_ds), run_dir=run_dir, pred_loaders=pred_loaders, ticket=ticket)
+    _save_chain_npz(run_dir, args.chain, res)
+    (run_dir / f"chain_{args.chain}_state.pt").unlink(missing_ok=True)   # the npz is final
+    print(f"[chain {args.chain}] done in {res['seconds']:.0f}s -> {paths.rel(run_dir)}", flush=True)
 
 
 if __name__ == "__main__":

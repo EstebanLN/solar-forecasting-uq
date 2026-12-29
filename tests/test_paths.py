@@ -8,7 +8,7 @@ from solar_uq import paths
 def test_paths_inside_the_repository_are_recorded_relative():
     p = paths.manifest_dir("elpaso", 6)
     recorded = paths.rel(p)
-    assert recorded == "data/datasets/manifest_v1/elpaso/h6"
+    assert recorded == "data/datasets/manifest_v3/elpaso/h6"
     assert paths.resolve(recorded) == p
 
 

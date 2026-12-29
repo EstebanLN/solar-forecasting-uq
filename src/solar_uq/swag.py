@@ -10,10 +10,8 @@ MultiSWAG (Wilson & Izmailov 2020) is the equal-weight mixture of SWAG
 Gaussians fitted from independent training runs; here the independent runs are
 the per-seed tuned models that already exist, so it costs one SWAG per seed.
 
-Why try it here: SGLD does not mix on these networks (dense ResNet-LSTM:
-split-R-hat up to 1.31, ESS of ~8), and a deep ensemble gives only as many posterior modes as
-there are seeds. SWAG gives a local Gaussian around each mode for the price of
-a few extra epochs.
+A deep ensemble gives only as many posterior modes as there are seeds; SWAG adds a local Gaussian
+around each mode for the price of a few extra epochs.
 """
 from __future__ import annotations
 
@@ -21,6 +19,9 @@ from typing import List
 
 import torch
 import torch.nn as nn
+
+LRS = (1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2)      # steps searched for each architecture and horizon
+SEARCH_SEED = 42
 
 
 class SWAG:
@@ -76,7 +77,7 @@ class SWAG:
 
 
 @torch.no_grad()
-def bn_update(model: nn.Module, loader, device: str, two_input: bool, max_batches: int = 200) -> None:
+def bn_update(model: nn.Module, loader, device: str, max_batches: int = 200) -> None:
     """Recompute BatchNorm running statistics for the weights now in the model.
 
     Sampled (or averaged) weights were never the weights the stored BatchNorm
@@ -94,8 +95,5 @@ def bn_update(model: nn.Module, loader, device: str, two_input: bool, max_batche
     for i, batch in enumerate(loader):
         if i >= max_batches:
             break
-        if two_input:
-            model(batch[0].to(device), batch[1].to(device))
-        else:
-            model(batch[0].to(device))
+        model(*(x.to(device) for x in batch[:-1]))
     model.train(was)

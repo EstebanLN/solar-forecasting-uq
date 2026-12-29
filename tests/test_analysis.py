@@ -1,0 +1,177 @@
+"""Tables, tests and bands on a synthetic grid whose answers are known."""
+import importlib.util
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from solar_uq import paths
+from solar_uq.provenance import provenance
+from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES
+
+ROOT = Path(__file__).resolve().parents[1]
+N_DAYS, SIGMA_EPI, SIGMA_A = 60, 30.0, 40.0
+ERRORS = {"surface_only": 80.0, "fusion_resnet": 50.0}          # daytime RMSE built into each network
+
+
+def load(relative):
+    spec = importlib.util.spec_from_file_location(Path(relative).stem, ROOT / "scripts" / relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def write(folder, summary, **arrays):
+    folder.mkdir(parents=True)
+    (folder / "summary.json").write_text(json.dumps(dict(provenance=provenance(), **summary)))
+    if arrays:
+        np.savez(folder / "test_pred.npz", **arrays)
+
+
+@pytest.fixture
+def grid(tmp_path, monkeypatch):
+    runs = tmp_path / "runs"
+    monkeypatch.setattr(paths, "RUNS", runs)
+    monkeypatch.setattr(paths, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr("sys.argv", ["x"])
+    rng = np.random.default_rng(0)
+    t = pd.date_range("2025-01-01", periods=144 * N_DAYS, freq="10min")
+    y = np.clip(900 * np.sin(2 * np.pi * (t.hour * 60 + t.minute - 660) / 1440), 0, None)
+    off = np.where(np.arange(len(y)) % 2, 1.0, -1.0)            # an error of constant size: RMSE = MAE = its size
+    for site in SITES:
+        write(runs / "sarima" / site, dict(method="sarima", site=site))
+        hour = t.minute == 0
+        pd.DataFrame({str(h): (y + 70 * off)[hour] for h in HOURS}, index=t[hour].tz_localize("UTC")).to_parquet(
+            runs / "sarima" / site / "forecasts.parquet")
+        for h in HOURS:
+            cell = dict(site=site, hours_ahead=h)
+            band = {f"{n}_{k}": v for n in ("ch_peen", "dressed_cliper") for k, v in
+                    (("lo90", y - 200), ("hi90", y + 200), ("crps", np.full(len(y), 60.0)))}
+            write(runs / "reference" / f"{site}_h{h}", dict(method="reference", **cell), t=t.to_numpy(), y=y,
+                  persistence=y + 100 * off, smart_persistence=y + 95 * off, climatology=y + 90 * off, cliper=y + 80 * off, **band)
+            for arch, size in ERRORS.items():
+                names = {}
+                for seed in REPORT_SEEDS:
+                    names[seed] = f"{site}_H{6 * h}_L24_P16_seed{seed}_20270101_00000{seed % 10}"
+                    write(runs / arch / names[seed], dict(
+                        arch=arch, **cell, seed=seed, best_model=dict(final_val=dict(rmse_day=1.0), final_test=dict(rmse_day=size)),
+                        optuna=dict(best_params={}, n_trials=75, epochs=20, patience=6), refit=dict(all_draws=[1, 2, 3], epochs=30, patience=8),
+                        spatial=dict(patch=16), temporal=dict(history_steps_L=24),
+                        data_paths=dict(manifests=paths.rel(paths.manifest_dir(site, h)), patches=paths.rel(paths.patch_dir(site)))),
+                        t=t.to_numpy(), y=y, yhat=y + size * off)
+                if arch == "fusion_resnet":
+                    mu = y + np.hypot(SIGMA_EPI, SIGMA_A) * rng.standard_normal(len(y))
+                    flat = dict(y=y, mu=mu, sigma_epi=np.full(len(y), SIGMA_EPI))
+                    source = dict(method="combined_uq", arch=arch, **cell, source_runs=names)
+                    write(runs / f"{arch}_combined_uq" / f"{site}_H{6 * h}", source, **flat, sigma_a=np.full(len(y), SIGMA_A))
+                    write(runs / f"{arch}_swag" / f"multi_{site}_h{h}_M3", dict(source, method="multiswag", protocol=dict(swa_lr=1e-3)), **flat)
+                    for seed in REPORT_SEEDS:            # three members at mu -10, mu, mu + 10
+                        write(runs / f"{arch}_mc_dropout" / f"{site}_H{6 * h}_seed{seed}", dict(
+                            source, method="mc_dropout", seed=seed, source_runs={seed: names[seed]}, mc_dropout=dict(n_passes=50)),
+                            **dict(flat, mu=mu + {1: -10, 7: 0, 42: 10}[seed]))
+                        write(runs / f"{arch}_sgld" / f"{site}_H{6 * h}_seed{seed}_lora_r8", dict(       # a useless band
+                            source, method="sgld", arm="lora_r8", protocol={}, seed=seed, source_runs={seed: names[seed]}, final_test={},
+                            diagnostics=dict(pred_rhat_max=1.0 + seed / 100, pred_ess_min=400, all_rhat_below_1p1=seed < 42)),
+                            **dict(flat, sigma_epi=np.full(len(y), 400.0)))
+    return tmp_path
+
+
+def test_a_clean_grid_passes_the_audit(grid):
+    errors = [f for f in load("analysis/audit_runs.py").audit() if f[0] in load("analysis/audit_runs.py").ERRORS]
+    assert errors == []
+
+
+@pytest.mark.parametrize("tag, change", [
+    ("DATA", lambda s: s["data_paths"].update(patches="data/patches_v1/uniandes/P16")),
+    ("PROTOCOL", lambda s: s["optuna"].update(n_trials=50)),
+    ("FOREIGN", lambda s: s.update(ckpt="/home/someone/runs/x.pt")),
+    ("SEED", lambda s: s.update(seed=13)),
+])
+def test_the_audit_sees_each_defect(grid, tag, change):
+    f = next(iter(sorted((paths.RUNS / "surface_only").glob("uniandes*/summary.json"))))
+    s = json.loads(f.read_text())
+    change(s)
+    f.write_text(json.dumps(s))
+    assert tag in {t for t, _ in load("analysis/audit_runs.py").audit()}
+
+
+def test_the_audit_sees_other_samples_and_old_runs(grid):
+    f = next(iter(sorted((paths.RUNS / "surface_only").glob("uniandes_H6_*/test_pred.npz"))))
+    z = dict(np.load(f))
+    np.savez(f, **dict(z, y=z["y"] + 1))
+    old = next(iter(sorted((paths.RUNS / "fusion_resnet").glob("uniandes_H6_*"))))
+    old.rename(old.with_name(old.name[:-15] + "20261201_000000"))
+    assert {"SAMPLES", "KNOWN"} <= {t for t, _ in load("analysis/audit_runs.py").audit()}
+
+
+def test_results_table(grid, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["x", "--skip_audit"])
+    load("analysis/results_table.py").main()
+    table = pd.read_csv(paths.RESULTS / "summary.csv").set_index(["sample", "site", "hours_ahead", "model"])
+    row = table.loc["all", "elpaso", 3, "fusion_resnet"]
+    assert row["rmse_day_mean"] == pytest.approx(50, abs=1e-3) and row["n_seeds"] == 3
+    assert row["skill_day_mean"] == pytest.approx(0.5) and row["skill_day_vs_cliper_mean"] == pytest.approx(1 - 50 / 80)
+    assert table.loc["on_the_hour", "elpaso", 3, "sarima"]["skill_day_mean"] == pytest.approx(0.3)
+    assert ("all", "elpaso", 3, "sarima") not in table.index
+
+
+def test_paired_comparison(grid):
+    load("analysis/paired_comparison.py").main()
+    out = json.loads((paths.RUNS / "paired_comparison" / "summary.json").read_text())
+    fusion = out["fusion_vs_surface"]
+    assert len(fusion) == 6 and all(t["difference"] == pytest.approx(0.3) and t["p_holm"] < 0.01 for t in fusion)
+    ties = [t for t in out["model_vs_cliper"] if t["model"] == "surface_only"]            # both at 80 W/m2
+    assert len(ties) == 6 and all(abs(t["difference"]) < 1e-9 for t in ties)
+
+
+def test_predictive_bands(grid):
+    load("analysis/predictive_bands.py").main()
+    bands = pd.read_csv(paths.RESULTS / "bands.csv").set_index(["arch", "site", "hours_ahead", "band"])
+    row = bands.loc["fusion_resnet", "uniandes", 6, "deep_ensemble"]
+    assert row["coverage_day_combined_90"] == pytest.approx(0.90, abs=0.015)              # sigma_tot is the true one
+    assert row["crps_day_combined"] == pytest.approx(50 * 0.5642 * 1.0, rel=0.04)         # sigma / sqrt(pi)
+    assert row["crps_skill_vs_ch_peen"] == pytest.approx(1 - row["crps_day_combined"] / 60, abs=1e-3)
+    same = bands.loc["fusion_resnet", "uniandes", 6, "multiswag"]
+    assert same["crps_day_combined"] == row["crps_day_combined"]
+    mixed = bands.loc["fusion_resnet", "uniandes", 6, "mc_dropout"]
+    assert mixed["sigma_epi_day_mean"] == pytest.approx(np.sqrt(30**2 + 200 / 3), abs=1e-3)
+    pooled = bands.loc["fusion_resnet", "uniandes", 6, "sgld_lora_r8"]                    # its worst seed speaks for it
+    assert pooled["rhat_max"] == pytest.approx(1.42) and not pooled["converged"]
+    tests = json.loads((paths.RUNS / "predictive_bands" / "summary.json").read_text())["tests"]
+    assert all(t["difference"] == 0 and t["p_holm"] == 1 for t in tests["multiswag_vs_deep_ensemble"])
+    assert all(t["difference"] < 0 and t["p_holm"] < 0.01 for t in tests["sgld_lora_r8_vs_deep_ensemble"])
+    assert {k: len(v) for k, v in tests.items()} == dict.fromkeys(tests, 6) and "sgld_lora_r8_s1_vs_deep_ensemble" not in tests
+
+
+def test_sgld_band_pools_the_chains(tmp_path):
+    mc = load("uq/sgld_multichain.py")
+    y, mu = np.linspace(20, 900, 50, dtype=np.float32), np.linspace(30, 880, 50, dtype=np.float32)
+    np.savez(tmp_path / "targets.npz", y_val=y, y_test=y)
+    chains = [{f"{s}_draws": np.stack([mu + 30 * k, mu - 30 * k]) for s in ("val", "test")} for k in (1, 1)]
+    out = mc._predictive_band(chains, tmp_path, dict(persistence_val_rmse_day=100.0, persistence_test_rmse_day=100.0), 20.0)
+    z = np.load(tmp_path / "test_pred.npz")
+    np.testing.assert_allclose(z["mu"], mu, rtol=1e-5)
+    np.testing.assert_allclose(z["sigma_epi"], 30, rtol=1e-4)
+    assert out["final_test"]["skill_day_vs_persistence"] == pytest.approx(1 - np.sqrt(np.mean((y - mu) ** 2)) / 100, abs=1e-4)
+
+
+def test_the_negative_control_borrows_the_images_of_another_day():
+    control = load("analysis/image_control.py")
+    origins = pd.date_range("2024-01-01", periods=144 * 30, freq="10min", tz="UTC")[::3].delete(range(5, 60, 7))
+    donor = control.other_day(origins, np.random.default_rng(0))
+    assert sorted(donor) == list(range(len(origins)))
+    assert (origins[donor].floor("D") != origins.floor("D")).all()
+    assert (control.clock(origins[donor]) == control.clock(origins)).all()
+
+
+def test_the_negative_control_tells_a_better_forecast_from_an_equal_one():
+    control = load("analysis/image_control.py")
+    origins, rng = pd.date_range("2024-01-01", periods=144 * 60, freq="10min", tz="UTC"), np.random.default_rng(0)
+    y = rng.uniform(100, 900, len(origins))
+    noise = rng.normal(size=(3, len(y)))
+    good, bad, same = y + 50 * noise[0], y + 60 * noise[1], y + 60 * noise[2]
+    better, equal = control.compare(y, good, bad, origins, 20.0), control.compare(y, bad, same, origins, 20.0)
+    assert better["ci95"][1] < 0 and better["relative_difference"] == pytest.approx(-1 / 6, abs=0.02)
+    assert equal["ci95"][0] < 0 < equal["ci95"][1]

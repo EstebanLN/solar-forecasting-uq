@@ -1,47 +1,39 @@
 #!/usr/bin/env python
-"""
-scripts/uq/lottery_ticket.py — iterative magnitude pruning with rewinding to the
-original initialisation (Frankle & Carbin, "The Lottery Ticket Hypothesis",
-ICLR 2019, arXiv:1803.03635).
+"""Iterative magnitude pruning with rewinding to the original initialisation (Frankle and Carbin,
+"The Lottery Ticket Hypothesis", ICLR 2019, arXiv:1803.03635), for any architecture in solar_uq.zoo.
 
-Each round: train the masked network from the SAME initial weights theta_0,
-prune a fraction of the smallest-magnitude surviving weights (globally, over
-weight matrices and kernels; biases and normalisation parameters are never
-pruned), reset the survivors to theta_0, repeat. The output is the skill of the
-"winning ticket" as a function of the fraction of weights remaining.
+Each round trains the masked network from the SAME initial weights theta_0, prunes a fraction of the
+smallest surviving weights (globally, over weight matrices and kernels; biases and normalisation
+parameters are never pruned) and rewinds the survivors to theta_0. The result is the skill of the
+"winning ticket" as a function of the fraction of weights left, and a low-dimensional subnetwork whose
+posterior SGLD can sample (scripts/uq/sgld_multichain.py --ticket_round).
 
-Two purposes, both asked for on 2026-11-10. As a result in itself: how small a
-subnetwork keeps the skill of the tuned model. And for SGLD: the chains did not
-mix on the full networks (0.5-1M parameters); a ticket with a tenth of the
-weights is a far lower-dimensional posterior to sample.
+Pruned weights are held at exactly zero by zeroing them and masking their gradients: AdamW's decoupled
+weight decay and its moment estimates leave a zero weight with zero gradient at zero, so
+solar_uq.train.train_one_model is used unchanged and the dense round is the ordinary training recipe.
 
-Pruned weights are held at exactly zero by zeroing them and masking their
-gradients: AdamW's decoupled weight decay and its moment estimates leave a zero
-weight with zero gradient at zero, so solar_uq.train.train_one_model is used
-unchanged and the dense round is the ordinary training recipe.
+A pruned network sometimes ends up predicting the mean. The mask taken from such weights would spoil
+every later round, so the round is trained again with another data order, from the same theta_0 and mask.
 
-    .venv/bin/python scripts/uq/lottery_ticket.py --arch mlp --site uniandes --hours_ahead 6 --seed 42
+    python scripts/uq/lottery_ticket.py --arch mlp --site uniandes --hours_ahead 6 --seed 42
 
-Output: runs/{arch}_lottery/{site}_H{H}_L{L}_P{patch}_seed{seed}_{ts}/
-        summary.json (one row per round) + ticket_round{r}.pt (theta_0, mask, trained weights)
+An interrupted run continues from its last finished round with --resume; its directory is reused.
+Output: runs/<arch>_lottery/<site>_H<H>_L<L>_P<patch>_seed<seed>_<timestamp>/ with summary.json (one row
+per round) and ticket_round<r>.pt (theta_0, mask, trained weights)
 """
 from __future__ import annotations
 
 import argparse
-import json
-from pathlib import Path
 
 import pandas as pd
 import torch
 
-
-from solar_uq import paths
-from solar_uq import zoo
+from solar_uq import paths, zoo
 from solar_uq.data import make_loader
-from solar_uq.input_std import InputStd, band_stats
 from solar_uq.metrics import skill_score
 from solar_uq.train import eval_model, seed_everything, train_one_model
-from solar_uq.provenance import provenance
+from solar_uq.provenance import provenance, save_json
+from solar_uq.run_select import derived_runs
 
 
 def parse_args():
@@ -57,20 +49,14 @@ def parse_args():
     p.add_argument("--prune_frac", type=float, default=0.2, help="fraction of surviving weights removed per round")
     p.add_argument("--epochs", type=int, default=30)
     p.add_argument("--patience", type=int, default=8)
-    p.add_argument("--num_workers", type=int, default=2)
     p.add_argument("--day_threshold", type=float, default=20.0)
-    p.add_argument("--max_attempts", type=int, default=1,
+    p.add_argument("--max_attempts", type=int, default=3,
                    help="trainings per round; a round whose training loss never drops below --collapse_loss "
-                        "is retried with a new data order. 1 = the original protocol (no retry)")
+                        "is retried with a new data order")
     p.add_argument("--collapse_loss", type=float, default=0.95,
                    help="normalised train MSE that a round must go below to count as trained")
-    p.add_argument("--resume_from", default=None,
-                   help="existing lottery run directory to continue from (it is left untouched)")
-    p.add_argument("--resume_round", type=int, default=None,
-                   help="first round to redo; its mask is pruned from the trained ticket of the round before")
-    p.add_argument("--input_std", action="store_true",
-                   help="standardise each satellite band with its train-set mean/std before the model "
-                        "(the trained models do not; this tests whether it prevents the collapse)")
+    p.add_argument("--resume", action="store_true",
+                   help="continue the newest unfinished run of the cell, if there is one")
     return p.parse_args()
 
 
@@ -94,26 +80,20 @@ def prune_step(model, masks, frac):
 
 def main():
     args = parse_args()
-    if (args.resume_from is None) != (args.resume_round is None):
-        raise SystemExit("--resume_from y --resume_round van juntos")
-    two = zoo.ARCHS[args.arch]["two_input"]
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    cell = zoo.canonical_run(args.arch, args.site, args.hours_ahead, args.seed)
+    cell = zoo.canonical_run(args.arch, args.site, args.hours_ahead, args.seed, need_ckpt=False)
     bp = cell["best_params"]
     D = zoo.build_data(args.arch, args.site, args.hours_ahead, args.seed, args.patch,
                        args.k_neighbors, args.day_threshold)
     norm, L = D["normalizer"], D["L"]
     bs = bp["batch_size"]
-    tl = make_loader(D["train"], bs, shuffle=True, num_workers=args.num_workers, seed=args.seed, device=dev)
+    tl = make_loader(D["train"], bs, shuffle=True, num_workers=zoo.loader_workers(args.arch), seed=args.seed, device=dev)
     vl = make_loader(D["val"], bs, shuffle=False, num_workers=0, seed=args.seed, device=dev)
     te = make_loader(D["test"], bs, shuffle=False, num_workers=0, seed=args.seed, device=dev)
     base = D["baseline_test"]["rmse_day"]
 
     seed_everything(args.seed)
-    model = zoo.build_model(args.arch, bp, args.patch, L, D["d_tab"], args.k_neighbors)
-    if args.input_std:
-        model = InputStd(model, *band_stats(D["train"]))
-    model = model.to(dev)
+    model = zoo.build_model(args.arch, bp, args.patch, L, D["d_tab"], args.k_neighbors, D["bands"]).to(dev)
     theta0 = {k: v.detach().clone() for k, v in model.state_dict().items()}
     masks = {n: torch.ones_like(p, dtype=torch.bool) for n, p in prunable(model).items()}
     n_prunable = sum(m.numel() for m in masks.values())
@@ -122,33 +102,31 @@ def main():
     for n, p in prunable(model).items():
         p.register_hook(lambda g, n=n: g * masks[n].to(g.dtype))
 
-    ts = pd.Timestamp.now("UTC").strftime("%Y%m%d_%H%M%S")
-    H = int(round(args.hours_ahead * 6))
-    family = f"{args.arch}_lottery" + ("_inputstd" if args.input_std else "")
-    out = paths.RUNS / family / f"{args.site}_H{H}_L{L}_P{args.patch}_seed{args.seed}_{ts}"
-    out.mkdir(parents=True, exist_ok=True)
+    unfinished = [r for r in derived_runs(f"{args.arch}_lottery", args.site, args.hours_ahead, args.seed)
+                  if len(r["rounds"]) <= args.rounds and r["prune_frac"] == args.prune_frac] if args.resume else []
+    if unfinished:
+        out = unfinished[-1]["run_dir"]
+    else:
+        ts = pd.Timestamp.now("UTC").strftime("%Y%m%d_%H%M%S")
+        out = paths.RUNS / f"{args.arch}_lottery" / f"{args.site}_H{args.hours_ahead * 6}_L{L}_P{args.patch}_seed{args.seed}_{ts}"
+        out.mkdir(parents=True)
     print(f"\nLOTTERY TICKET | {args.arch} {args.site} h{args.hours_ahead} seed{args.seed} dev={dev}")
-    print(f"  parametros: {n_total:,} total, {n_prunable:,} podables | {args.rounds} rondas al {args.prune_frac:.0%}"
-          f" | intentos por ronda: {args.max_attempts} | input_std: {args.input_std}")
+    print(f"  parameters: {n_total:,} total, {n_prunable:,} prunable | {args.rounds} rounds at {args.prune_frac:.0%}"
+          f" | attempts per round: {args.max_attempts}")
 
     rows, start = [], 0
-    if args.resume_from:
-        # Continue an earlier run from round R: rounds 0..R-1 are copied as they are (theta_0 and
-        # their tickets), and round R's mask is pruned from the TRAINED weights of round R-1,
-        # exactly as the uninterrupted loop would have done. The earlier directory is not touched.
-        src = Path(args.resume_from)
-        start = args.resume_round
-        prev = torch.load(src / f"ticket_round{start - 1}.pt", map_location=dev, weights_only=False)
+    if unfinished:
+        # The next round's mask is pruned from the trained weights of the last finished one, exactly as
+        # the uninterrupted loop would have done.
+        rows = unfinished[-1]["rounds"]
+        start = len(rows)
+        prev = torch.load(out / f"ticket_round{start - 1}.pt", map_location=dev, weights_only=False)
         theta0 = {k: v.to(dev) for k, v in prev["theta0"].items()}
         for n in masks:
             masks[n] = prev["masks"][n].to(dev)          # same dict object: the gradient hooks see it
         model.load_state_dict(prev["model_state"])
-        old = json.load(open(src / "summary.json"))
-        rows = [dict(r, copied_from=src.name) for r in old["rounds"][:start]]
-        for r in range(start):
-            (out / f"ticket_round{r}.pt").write_bytes((src / f"ticket_round{r}.pt").read_bytes())
         prune_step(model, masks, args.prune_frac)
-        print(f"  retomando {src.name} desde la ronda {start}")
+        print(f"  resuming {out.name} at round {start}")
 
     for r in range(start, args.rounds + 1):
         alive = sum(int(m.sum()) for m in masks.values())
@@ -162,47 +140,45 @@ def main():
             # Attempt 0 is the original protocol (same loader, same seeding). A retry gets a
             # loader with its own generator: the order comes from the loader, not the global seed.
             order_seed = args.seed if a == 0 else args.seed + 1000 * a + r
-            loader = tl if a == 0 else make_loader(D["train"], bs, shuffle=True, num_workers=args.num_workers,
+            loader = tl if a == 0 else make_loader(D["train"], bs, shuffle=True, num_workers=zoo.loader_workers(args.arch),
                                                    seed=order_seed, device=dev)
             seed_everything(args.seed + r if a == 0 else order_seed)
             res = train_one_model(model=model, train_loader=loader, val_loader=vl, normalizer=norm,
                                   lr=bp["lr"], weight_decay=bp["weight_decay"], l1_reg=bp.get("l1_reg", 0.0),
                                   use_amp=(dev == "cuda"), epochs=args.epochs, patience=args.patience,
-                                  day_threshold=args.day_threshold, device=dev, fusion=two)
+                                  day_threshold=args.day_threshold, device=dev)
             min_loss = min(e["train_mse_norm"] for e in res["train_log"])
             collapsed = min_loss >= args.collapse_loss
             attempts.append(dict(attempt=a, data_order_seed=order_seed, min_train_mse_norm=min_loss,
                                  collapsed=collapsed, val_rmse_day=res["final_val"]["rmse_day"]))
             if not collapsed:
                 break
-            print(f"  ronda {r:2d}, intento {a}: colapso (train_mse_norm min {min_loss:.4f})")
+            print(f"  round {r:2d}, attempt {a}: collapsed (train_mse_norm min {min_loss:.4f})")
         with torch.no_grad():                 # the restored best state: re-assert the mask
             for n, p in prunable(model).items():
                 p.mul_(masks[n].to(p.dtype))
-        test = eval_model(model, te, norm, args.day_threshold, dev, fusion=two)
+        test = eval_model(model, te, norm, args.day_threshold, dev)
         row = dict(round=r, remaining_frac=alive / n_prunable, remaining_weights=alive,
                    best_epoch=res["best_epoch"], val_rmse_day=res["final_val"]["rmse_day"],
                    test_rmse_day=test["rmse_day"], test_skill_day=skill_score(test["rmse_day"], base),
                    collapsed=attempts[-1]["collapsed"], attempts=attempts)
         rows.append(row)
-        print(f"  ronda {r:2d}: quedan {row['remaining_frac']:6.1%} ({alive:,}) | ep {row['best_epoch']:2d} | "
+        print(f"  round {r:2d}: {row['remaining_frac']:6.1%} ({alive:,}) | ep {row['best_epoch']:2d} | "
               f"val {row['val_rmse_day']:.2f} | test skill_day {row['test_skill_day']:.3f}"
-              f"{' | COLAPSADA' if row['collapsed'] else ''} | intentos {len(attempts)}")
+              f"{' | COLLAPSED' if row['collapsed'] else ''} | attempts {len(attempts)}")
         torch.save(dict(theta0=theta0, masks={k: v.cpu() for k, v in masks.items()},
                         model_state=model.state_dict(), best_params=bp, row=row),
                    out / f"ticket_round{r}.pt")
-        json.dump(dict(method="lottery_ticket", provenance=provenance(), arch=args.arch, site=args.site, hours_ahead=args.hours_ahead,
-                       seed=args.seed, source_run=cell["run_dir"].name, n_params_total=n_total,
-                       n_params_prunable=n_prunable, prune_frac=args.prune_frac,
-                       max_attempts=args.max_attempts, collapse_loss=args.collapse_loss,
-                       resumed_from=(Path(args.resume_from).name if args.resume_from else None),
-                       resume_round=args.resume_round, input_std=args.input_std,
-                       persistence_test_rmse_day=base, rounds=rows),
-                  open(out / "summary.json", "w"), indent=2)
+        save_json(out / "summary.json", dict(method="lottery_ticket", provenance=provenance(), arch=args.arch, site=args.site, hours_ahead=args.hours_ahead,
+            seed=args.seed, source_runs={args.seed: cell["run_dir"].name}, n_params_total=n_total,
+            n_params_prunable=n_prunable, prune_frac=args.prune_frac,
+            max_attempts=args.max_attempts, collapse_loss=args.collapse_loss,
+            rounds_planned=args.rounds, resumed_at_round=start or None,
+            persistence_test_rmse_day=base, rounds=rows))
         if r == args.rounds:
             break
         prune_step(model, masks, args.prune_frac)
-    print(f"Saved -> {out}")
+    print(f"Saved -> {paths.rel(out)}")
 
 
 if __name__ == "__main__":

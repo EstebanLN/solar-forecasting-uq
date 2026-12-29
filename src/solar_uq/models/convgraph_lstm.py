@@ -1,13 +1,14 @@
-"""Hybrid satellite-only spatial encoder: convolutional (exact site crop) +
-GraphSAGE (K random neighbouring patches, one node each) → concat → LSTM.
+"""Hybrid satellite-only spatial encoder: convolutional (the station's window) +
+GraphSAGE (K neighbouring tiles, one node each) -> concat -> LSTM.
 
-Idea (research-seminar addition, 2026-09): the exact 16x16 crop over the site is
-encoded convolutionally; K neighbouring 16x16 patches — sampled at random (no
-fixed set) from a non-overlapping pool around the site, one GraphSAGE node each —
-capture the surrounding spatial context. The two per-frame embeddings are
-concatenated before the temporal LSTM.
+The 16x16 window over the station is encoded convolutionally. K tiles of the same size, drawn from a
+grid around it that leaves it out (scripts/data/build_neighbor_pool.py), give the regional context:
+each is one node of a complete graph, described by its own convolutional embedding and by its
+position, since what a cloud field means for the station depends on the side it lies on. The two
+embeddings of a frame are concatenated before the LSTM.
 
-Input : center_seq (B, L, C, P, P),  neigh_seq (B, L, K, C, P, P)
+Input : center_seq (B, L, C, P, P), neigh_seq (B, L, K, C, P, P), pos_seq (B, L, K, 2)
+        positions are (south, east) offsets from the station in units of the pool's half width
 Output: scalar prediction per sample (B,)
 """
 from __future__ import annotations
@@ -16,18 +17,7 @@ import torch
 import torch.nn as nn
 
 from .resnet_lstm import SmallResNetEncoder
-from .graphsage_lstm import GraphSAGELayer
-
-
-def _fully_connected_edge_index(k: int) -> torch.Tensor:
-    """Directed edges u->v for every ordered pair u != v over k nodes: (2, k*(k-1))."""
-    src, dst = [], []
-    for u in range(k):
-        for v in range(k):
-            if u != v:
-                src.append(u)
-                dst.append(v)
-    return torch.tensor([src, dst], dtype=torch.long)
+from .graphsage_lstm import sage_stack
 
 
 class ConvGraphLSTM(nn.Module):
@@ -51,18 +41,13 @@ class ConvGraphLSTM(nn.Module):
         dropout: float = 0.1,
     ):
         super().__init__()
-        self.k = k_neighbors
-
         self.center_enc = SmallResNetEncoder(in_ch=in_ch, base=base_c, emb_dim=emb_c)
         self.neigh_enc  = SmallResNetEncoder(in_ch=in_ch, base=base_n, emb_dim=emb_n)
         self.node_bn    = nn.BatchNorm1d(emb_n)
 
-        sage, dim = [], emb_n
-        for _ in range(n_sage_layers):
-            sage.append(GraphSAGELayer(dim, hidden_g, concat_agg=concat_agg))
-            dim = hidden_g
-        self.sage = nn.ModuleList(sage)
-        self.register_buffer("base_edge", _fully_connected_edge_index(k_neighbors))
+        self.sage = sage_stack(emb_n + 2, hidden_g, n_sage_layers, concat_agg)
+        others = 1.0 - torch.eye(k_neighbors)
+        self.register_buffer("adjacency", others / others.sum(1, keepdim=True).clamp_min(1.0))
 
         fused = emb_c + hidden_g
         self.emb_norm = nn.LayerNorm(fused)
@@ -75,33 +60,13 @@ class ConvGraphLSTM(nn.Module):
             nn.Dropout(dropout), nn.Linear(hidden_t, 1),
         )
 
-    def _batched_edges(self, n_graphs: int, device) -> torch.Tensor:
-        """Disjoint union of `n_graphs` copies of the K-node graph: (2, n_graphs*E)."""
-        e = self.base_edge.to(device)
-        E = e.size(1)
-        off = (torch.arange(n_graphs, device=device) * self.k).view(-1, 1)   # (G,1)
-        batched = e.unsqueeze(0) + off.unsqueeze(-1)                           # (G,2,E)
-        return batched.permute(1, 0, 2).reshape(2, n_graphs * E).contiguous()
-
-    def forward(self, center_seq: torch.Tensor, neigh_seq: torch.Tensor) -> torch.Tensor:
-        B, L, C, P, P2 = center_seq.shape
-        K = neigh_seq.shape[2]
-
-        # Center convolutional branch (per frame)
-        ce = self.center_enc(center_seq.reshape(B * L, C, P, P2))            # (B*L, emb_c)
-
-        # Neighbour graph branch (per frame): each neighbour patch -> one node
-        nf = self.neigh_enc(neigh_seq.reshape(B * L * K, C, P, P2))          # (B*L*K, emb_n)
-        nf = self.node_bn(nf)
-        G  = B * L
-        ei = self._batched_edges(G, nf.device)                               # (2, G*E)
-        h  = nf
+    def forward(self, center_seq: torch.Tensor, neigh_seq: torch.Tensor, pos_seq: torch.Tensor) -> torch.Tensor:
+        B, L, K = neigh_seq.shape[:3]
+        ce = self.center_enc(center_seq.flatten(0, 1))                       # (B*L, emb_c)
+        nodes = self.node_bn(self.neigh_enc(neigh_seq.flatten(0, 2)))        # (B*L*K, emb_n)
+        h = torch.cat([nodes.reshape(B * L, K, -1), pos_seq.flatten(0, 1).to(nodes.dtype)], dim=-1)
         for layer in self.sage:
-            h = layer(h, ei)                                                 # (G*K, hidden_g)
-        ge = h.reshape(G, K, -1).mean(dim=1)                                 # mean readout (G, hidden_g)
-
-        # Concatenate the two embeddings before the temporal encoder
-        fused = torch.cat([ce, ge], dim=-1)                                  # (B*L, emb_c+hidden_g)
-        fused = self.emb_norm(fused).reshape(B, L, -1)                       # (B, L, fused)
-        out, _ = self.lstm(fused)
+            h = layer(h, self.adjacency)                                     # (B*L, K, hidden_g)
+        fused = self.emb_norm(torch.cat([ce, h.mean(dim=1)], dim=-1))        # (B*L, emb_c + hidden_g)
+        out, _ = self.lstm(fused.reshape(B, L, -1))
         return self.head(out[:, -1]).squeeze(-1)                             # (B,)

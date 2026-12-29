@@ -52,13 +52,7 @@ def test_step_decays_to_lr_final_then_holds():
 
 
 def test_chain_state_round_trip(tmp_path):
-    import importlib.util, sys
-    from pathlib import Path
-    spec = importlib.util.spec_from_file_location(
-        "sgld_multichain", Path(__file__).resolve().parents[1] / "scripts" / "uq" / "sgld_multichain.py")
-    mc = importlib.util.module_from_spec(spec)
-    sys.modules["sgld_multichain"] = mc
-    spec.loader.exec_module(mc)
+    mc = _load_multichain()
 
     def make():
         torch.manual_seed(0)
@@ -87,10 +81,10 @@ def test_chain_state_round_trip(tmp_path):
     assert st["val_vals"].tolist() == [1.5, 2.5]
 
 
-# --- The two sampling loops, not just the optimizer ---------------------------------------
-# A closed-form check of SGLD alone passed while both loops handed it a mean-reduced MSE, i.e. a
-# likelihood under-weighted by n/(2 sigma^2). These run the loops on a Bayesian linear
-# regression whose posterior is known.
+# --- The sampling loop, not just the optimizer --------------------------------------------
+# A closed-form check of SGLD alone passed while the loop handed it a mean-reduced MSE, i.e. a
+# likelihood under-weighted by n/(2 sigma^2). These run the loop on a Bayesian linear regression
+# whose posterior is known.
 
 N, PRIOR = 200, 10.0
 
@@ -138,15 +132,14 @@ def _run_chain(tmp_path, monkeypatch):
     import sys
     mc = _load_multichain()
     train, val, norm, mean, cov = _regression()
-    monkeypatch.setattr(mc.zoo, "build_model", lambda *a, **k: _Linear())
     ckpt = tmp_path / "start.pt"
-    torch.save(_Linear().state_dict(), ckpt)
-    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--epochs", "4000", "--burn_in", "200", "--ckpt_every", "0",
-                                      "--val_every", "4000", "--sgld_lr", "2e-4", "--sgld_lr_final", "2e-4",
+    torch.save({"model_state": _Linear().state_dict()}, ckpt)
+    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--arm", "t", "--chain", "0", "--epochs", "4000", "--burn_in", "200", "--ckpt_every", "0",
+                                      "--val_every", "4000", "--save_predictions", "0", "--sgld_lr", "2e-4", "--sgld_lr_final", "2e-4",
                                       "--hold_lr_after_burn_in"])
     args = mc.parse_args()
     args.sgld_lr_final = None                      # constant step: the target is then exact up to O(step)
-    res = mc.run_chain(0, args, {}, ckpt, 1, "cpu", train, val, torch.eye(2), norm, N)
+    res = mc.run_chain(0, args, _Linear, ckpt, "cpu", train, val, (torch.eye(2),), norm, N)
     return res, mean, cov                          # monitored inputs = identity, so predictions = weights
 
 
@@ -171,15 +164,14 @@ def test_multichain_saves_the_predictive_draws(tmp_path, monkeypatch):
     from torch.utils.data import DataLoader, TensorDataset
     mc = _load_multichain()
     train, val, norm, _, _ = _regression()
-    monkeypatch.setattr(mc.zoo, "build_model", lambda *a, **k: _Linear())
     ckpt = tmp_path / "start.pt"
-    torch.save(_Linear().state_dict(), ckpt)
-    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--epochs", "60", "--burn_in", "10",
+    torch.save({"model_state": _Linear().state_dict()}, ckpt)
+    monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--arm", "t", "--chain", "0", "--epochs", "60", "--burn_in", "10",
                                       "--ckpt_every", "20", "--val_every", "60", "--sgld_lr", "2e-4",
                                       "--save_predictions", "10"])
     args = mc.parse_args()
     eye = DataLoader(TensorDataset(torch.eye(2), torch.zeros(2)), batch_size=1)
-    res = mc.run_chain(0, args, {}, ckpt, 1, "cpu", train, val, torch.eye(2), norm, N,
+    res = mc.run_chain(0, args, _Linear, ckpt, "cpu", train, val, (torch.eye(2),), norm, N,
                        run_dir=tmp_path, pred_loaders={"val": eye, "test": eye})
     assert res["draws"]["eps"] == [19, 29, 39, 49, 59]
     for ep, v, t in zip(res["draws"]["eps"], res["draws"]["val"], res["draws"]["test"]):
@@ -193,13 +185,61 @@ def test_multichain_saves_the_predictive_draws(tmp_path, monkeypatch):
     np.testing.assert_array_equal(st["test_draws"].numpy(), d["test_draws"])
 
 
-def test_single_chain_loop_samples_the_posterior(tmp_path):
-    from solar_uq.train_sgld import train_sgld
-    train, val, norm, mean, cov = _regression()
-    torch.manual_seed(3)
-    out = train_sgld(_Linear(), train, val, val, norm, tmp_path, sgld_lr=2e-4, prior_precision=PRIOR,
-                     burn_in=100, sample_every=8, n_samples=400)
-    draws = np.stack([torch.load(p, weights_only=True)["model_state"]["w"].numpy()
-                      for p in sorted(tmp_path.glob("checkpoint_*.pt"))])
-    assert len(draws) == out["n_samples_collected"] == 400
-    _assert_posterior(draws, mean, cov)
+def test_an_adapter_chain_runs_through_the_whole_script(tmp_path, monkeypatch):
+    """Two starts of one chain, the second resuming the first, on the head of a network."""
+    import sys
+
+    from torch.utils.data import DataLoader, TensorDataset
+
+    from solar_uq.data import TargetNormalizer
+    mc = _load_multichain()
+
+    def make():
+        torch.manual_seed(0)
+        return torch.nn.Sequential(torch.nn.Linear(3, 8), torch.nn.ReLU(), torch.nn.Linear(8, 8), torch.nn.ReLU(),
+                                   torch.nn.Linear(8, 1), torch.nn.Flatten(0))
+
+    # The scalar output of the zoo comes from a squeeze after the head: Flatten(0) stands for it here.
+    monkeypatch.setattr(mc.lora.Head, "forward", lambda self, h: self.layers(h).reshape(-1))
+    ckpt = tmp_path / "start.pt"
+    torch.save({"model_state": make().state_dict()}, ckpt)
+    x, y = torch.randn(40, 3), torch.randn(40)
+    train = DataLoader(TensorDataset(x, y), batch_size=8, shuffle=True, generator=torch.Generator().manual_seed(0))
+    val = DataLoader(TensorDataset(x, y), batch_size=8)
+
+    def run(epochs):
+        monkeypatch.setattr(sys, "argv", ["x", "--arch", "mlp", "--arm", "t", "--chain", "0", "--epochs", str(epochs), "--burn_in", "2",
+                                          "--ckpt_every", "5", "--val_every", "5", "--save_predictions", "2", "--lora_rank", "2"])
+        return mc.run_chain(0, mc.parse_args(), make, ckpt, "cpu", train, val, (x[:4],), TargetNormalizer(0.0, 1.0), 40,
+                            run_dir=tmp_path, pred_loaders={"val": val, "test": val})
+
+    run(5)
+    res = run(10)
+    assert res["mon_preds"].shape == (10, 4) and np.isfinite(res["mon_preds"]).all()
+    assert len(res["draws"]["eps"]) == 4 and res["draws"]["test"][0].shape == (40,)
+    assert res["target"]["n_sampled_params"] == 2 * (8 + 8) + 1 * (8 + 1)
+
+
+def test_a_chain_that_diverged_never_counts_as_converged(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    mc = _load_multichain()
+    monkeypatch.setattr(mc.paths, "rel", str)
+    rng = np.random.default_rng(0)
+    chains = [dict(mon_preds=rng.normal(size=(200, 3)), val_rmse_day=[(e, 100.0) for e in range(0, 200, 10)],
+                   seconds=1.0, target={}, provenance={}) for _ in range(4)]
+    meta = dict(arch="mlp", site="uniandes", hours_ahead=6, seed=42, arm="t", source_runs={}, ticket=None, protocol={},
+                persistence_val_rmse_day=200.0)
+    args = SimpleNamespace(arch="mlp", site="uniandes", hours_ahead=6, burn_in=50, val_every=10, epochs=200, day_threshold=20.0)
+
+    def result():
+        mc.diagnose(args, chains, tmp_path, meta)
+        return json.loads((tmp_path / "summary.json").read_text())["diagnostics"]
+
+    good = result()
+    assert good["all_rhat_below_1p1"] and good["pred_ess_min"] > 300 and not any(good["chain_left_solution"])
+    chains[2]["mon_preds"][120:] = np.nan
+    chains[2]["val_rmse_day"][12:] = [(e, float("nan")) for e in range(120, 200, 10)]
+    bad = result()
+    assert not bad["all_rhat_below_1p1"] and bad["pred_ess_min"] == 0
+    assert bad["chain_left_solution"] == [False, False, True, False]

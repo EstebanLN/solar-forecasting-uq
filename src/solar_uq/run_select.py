@@ -1,179 +1,148 @@
-"""Canonical selection of a tuned Optuna run for a (site, horizon, seed) cell.
+"""Which run stands for a cell (architecture, site, horizon, seed): one rule, used everywhere.
 
-Why this exists
----------------
-A cell can hold more than one completed Optuna run for the same seed: elpaso h6
-seed 42 has two, with hidden_t 256 (val_rmse_day 260.2) and hidden_t 128
-(250.3). Before this module each consumer broke the tie on its own, and in
-opposite directions:
+A cell can hold several finished runs. The one with the lowest validation RMSE_day is the canonical
+one, the newest breaking an exact tie: it is the criterion the search optimises, and the test split
+never takes part. Tables, comparisons, ensembles, variance networks and samplers all come through
+here, so they always refer to the same model.
 
-  scripts/uq/variance_net.py, scripts/uq/sgld.py    return the FIRST match in sorted order
-  scripts/uq/deep_ensemble.py, scripts/uq/combined_uq.py   keep the LAST match in sorted order
-
-So the variance network and SGLD warm-started from the WORSE model while the
-deep ensemble used the better one, and combined_uq then tried to load a variance net
-trained on a 256-wide model into a 128-wide one and died on every parameter.
-
-The rule here is the same criterion the search itself optimises: lowest
-validation RMSE wins, with the newer run breaking an exact tie. Sort order is
-an accident of file naming and is never the criterion.
+Run directories live in runs/<architecture>/ and hold summary.json, best_model.pt, val_pred.npz and
+test_pred.npz (scripts/tuning/tune.py). A leading underscore archives a run or a family.
 """
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
 
 from solar_uq import paths
 
-# Seeds every reported number averages over (decision of 2026-11-29): the
-# results table, the paired comparison, the combined UQ ensemble and the run
-# auditor all read this one constant. Runs with other seeds (13, and 100 in
-# the pre-Optuna baselines) stay on disk as backup but are never reported.
-REPORT_SEEDS: tuple[int, ...] = (1, 7, 42)
+SITES = ("elpaso", "uniandes")
+HOURS = (1, 3, 6)
+REPORT_SEEDS = (1, 7, 42)        # every reported number averages over these
 
 
-def _resolve_ckpt(recorded: str | None, run_dir: Path) -> str | None:
-    """The checkpoint of a run on THIS machine, or None.
-
-    summary.json records the absolute path where the run was trained. A run
-    synced from the other machine records a path that does not exist here, and
-    checking only that path silently dropped the run: on 2026-12-09 the SGLD
-    warm start of the El Paso MLP found no checkpoint although best_model.pt sat
-    in its run directory. Fall back to the same file name inside run_dir.
-    """
-    if not recorded:
-        return None
-    p = paths.resolve(recorded)
-    if p.is_file():
-        return str(p)
-    local = Path(run_dir) / p.name
-    return str(local) if local.is_file() else None
+@lru_cache(maxsize=None)
+def _parse(f: Path, mtime_ns: int) -> dict:
+    return json.loads(f.read_text(encoding="utf-8"))
 
 
-def _val_rmse_day(meta: dict) -> float | None:
-    fv = (meta.get("best_model") or {}).get("final_val") or {}
-    v = fv.get("rmse_day")
-    return float(v) if isinstance(v, (int, float)) else None
+def read_summary(f: Path) -> dict:
+    """The parsed file, read again only when it changes: the scheduler looks at every run each minute."""
+    return _parse(f, f.stat().st_mtime_ns)
 
 
-def scan_cell_runs(runs_root: Path, site: str, horizon_hours: float, seed=None) -> list[dict]:
-    """Completed runs for the cell that have best_params and a checkpoint on disk.
-
-    Each entry: {run_dir, name, seed, best_params, ckpt, val_rmse_day}.
-    """
-    found = []
-    for d in sorted(Path(runs_root).iterdir()) if Path(runs_root).exists() else []:
-        sj = d / "summary.json"
-        if not sj.exists():
-            continue
-        try:
-            m = json.loads(sj.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if m.get("site") != site:
-            continue
-        if m.get("temporal", {}).get("horizon_hours") != horizon_hours:
-            continue
-        if seed is not None and m.get("seed") != seed:
-            continue
-        bp = m.get("optuna", {}).get("best_params")
-        ck = _resolve_ckpt((m.get("best_model") or {}).get("best_ckpt_path"), d)
-        if not bp or ck is None:
-            continue
-        found.append({"run_dir": d, "name": d.name, "seed": int(m["seed"]),
-                      "best_params": bp, "ckpt": ck, "val_rmse_day": _val_rmse_day(m)})
-    return found
-
-
-def pick_best(runs: list[dict], label: str = "") -> dict | None:
-    """Lowest validation RMSE; newest run breaks a tie. Announces a real tie-break."""
-    if not runs:
-        return None
-    if len(runs) > 1:
-        scored = [r for r in runs if r["val_rmse_day"] is not None]
-        if scored:
-            # Pre-sort by name DESCENDING so that min(), which returns the first
-            # minimal element, yields the NEWEST run among exact ties. Sorting
-            # ascending here would silently prefer the oldest.
-            by_newest = sorted(scored, key=lambda r: r["name"], reverse=True)
-            best = min(by_newest, key=lambda r: r["val_rmse_day"])
-        else:
-            best = runs[-1]
-        losers = [r for r in runs if r is not best]
-        print(f"  [run_select] {label}: {len(runs)} runs for seed {best['seed']}, "
-              f"keeping {best['name']} (val_rmse_day={best['val_rmse_day']})")
-        for r in losers:
-            print(f"  [run_select]   discarding {r['name']} (val_rmse_day={r['val_rmse_day']})")
-        return best
-    return runs[0]
-
-
-def best_members(runs_root: Path, site: str, horizon_hours: float) -> dict:
-    """{seed: (best_params, ckpt)} using the canonical rule, one entry per seed."""
-    by_seed: dict[int, list] = {}
-    for r in scan_cell_runs(runs_root, site, horizon_hours):
-        by_seed.setdefault(r["seed"], []).append(r)
-    out = {}
-    for seed, runs in sorted(by_seed.items()):
-        b = pick_best(runs, label=f"{site} h{horizon_hours:g}")
-        if b:
-            out[seed] = (b["best_params"], b["ckpt"])
+def tuned_runs(arch: str, runs_root: Path | None = None) -> list[dict]:
+    """Finished runs of an architecture, oldest first."""
+    root = (runs_root or paths.RUNS) / arch
+    out = []
+    for f in sorted(root.glob("[!_]*/summary.json"), key=lambda f: f.parent.name[-15:]):
+        s = read_summary(f)
+        ckpt = f.parent / "best_model.pt"
+        out.append({"run_dir": f.parent, "summary": s, "site": s["site"], "seed": s["seed"],
+                    "hours": s["hours_ahead"], "val": s["best_model"]["final_val"]["rmse_day"],
+                    "best_params": s["optuna"]["best_params"], "ckpt": ckpt if ckpt.is_file() else None})
     return out
 
 
-def find_optuna_best_params(
-    runs_root: Path,
-    site: str,
-    horizon_hours: float,
-    seed: int,
-) -> tuple[dict, str | None]:
-    """Scan runs_root for a summary.json matching (site, horizon_hours, seed).
+def canonical_runs(arch: str, runs_root: Path | None = None) -> dict[tuple[str, int, int], dict]:
+    """{(site, hours, seed): canonical run} of an architecture."""
+    best: dict[tuple[str, int, int], dict] = {}
+    for r in tuned_runs(arch, runs_root):
+        cell = (r["site"], r["hours"], r["seed"])
+        if cell not in best or r["val"] <= best[cell]["val"]:
+            best[cell] = r
+    return best
 
-    Returns ``(optuna.best_params, best_ckpt_path)`` from the CANONICAL run for
-    the cell: the one with the lowest validation RMSE. ``best_ckpt_path`` is the
-    trained mean-network checkpoint used for warm-starting SGLD (None if the run
-    has no usable checkpoint). Raises FileNotFoundError if no matching run is
-    found.
 
-    This used to return the first match in sorted order. elpaso h6 has two runs
-    for seed 42 with different architectures, so that rule warm-started SGLD from
-    the worse one (val_rmse_day 260.2 against 250.3) while the deep ensemble used
-    the better one.
+def canonical_run(arch: str, site: str, hours: int, seed: int, need_ckpt: bool = True) -> dict:
+    """The canonical run of one cell; stops if there is none or if its checkpoint is not here."""
+    run = canonical_runs(arch).get((site, hours, seed))
+    if run is None:
+        raise SystemExit(f"NO_RUN {arch} {site} h{hours} s{seed}: tune it with scripts/tuning/tune.py")
+    if need_ckpt and run["ckpt"] is None:
+        raise SystemExit(f"NO_CKPT {arch} {site} h{hours} s{seed}: {run['run_dir'].name} has no best_model.pt here")
+    return run
+
+
+# ---------------------------------------------------------------------------
+# Test forecasts, all on the samples of the test manifest
+# ---------------------------------------------------------------------------
+
+def _forecasts(npz: Path) -> pd.DataFrame:
+    z = np.load(npz)
+    return pd.DataFrame({k: z[k] for k in z.files if k != "t"}, index=pd.to_datetime(z["t"], utc=True))
+
+
+def reference_forecasts(site: str, hours: int) -> pd.DataFrame:
+    """y and every reference forecast of a cell (scripts/baselines/reference.py), indexed by origin (UTC)."""
+    return _forecasts(paths.RUNS / "reference" / f"{site}_h{hours}" / "test_pred.npz")
+
+
+def model_forecasts(arch: str, site: str, hours: int) -> pd.DataFrame:
+    """Forecasts of the canonical runs of a cell, one column per report seed that has one.
+
+    Stops if a run was not scored on the samples of the current manifest: models are only ever
+    compared on the same ones.
     """
-    best = pick_best(scan_cell_runs(runs_root, site, horizon_hours, seed=seed),
-                     label=f"{site} h{horizon_hours:g}")
-    if best is not None:
-        print(f"  Optuna source: {best['name']}")
-        print(f"  best_params:   {best['best_params']}")
-        print(f"  checkpoint:    {best['ckpt']}")
-        return best["best_params"], best["ckpt"]
-    if not runs_root.exists():
-        raise FileNotFoundError(
-            f"Optuna runs directory not found: {runs_root}\n"
-            f"Run the corresponding Optuna script first."
-        )
+    ref, runs, out = reference_forecasts(site, hours), canonical_runs(arch), {}
+    for seed in REPORT_SEEDS:
+        if (site, hours, seed) in runs:
+            run = runs[site, hours, seed]
+            f = _forecasts(run["run_dir"] / "test_pred.npz")
+            if not f.index.equals(ref.index) or not np.allclose(f["y"], ref["y"], atol=0.01):
+                raise SystemExit(f"{arch}/{run['run_dir'].name} was scored on other test samples than runs/reference")
+            if not np.isfinite(f["yhat"]).all():
+                raise SystemExit(f"{arch}/{run['run_dir'].name} has forecasts that are not finite")
+            out[seed] = f["yhat"]
+    return pd.DataFrame(out, index=ref.index)
 
-    for run_dir in sorted(runs_root.iterdir()):
-        sj = run_dir / "summary.json"
-        if not sj.exists():
-            continue
-        meta = json.loads(sj.read_text(encoding="utf-8"))
-        if (
-            meta.get("site") == site
-            and meta.get("temporal", {}).get("horizon_hours") == horizon_hours
-            and meta.get("seed") == seed
-        ):
-            bp = meta.get("optuna", {}).get("best_params")
-            if bp is None:
-                raise ValueError(f"summary.json in {run_dir} has no optuna.best_params")
-            ckpt = _resolve_ckpt(meta.get("best_model", {}).get("best_ckpt_path"), run_dir)
-            print(f"  Optuna source: {run_dir.name}")
-            print(f"  best_params:   {bp}")
-            print(f"  checkpoint:    {ckpt if ckpt else '(none — warm-start unavailable)'}")
-            return bp, ckpt
 
-    raise FileNotFoundError(
-        f"No completed Optuna run found in {runs_root} "
-        f"for site={site}, horizon_hours={horizon_hours}, seed={seed}.\n"
-        f"Check that the run finished and has a summary.json."
-    )
+def sarima_forecasts(site: str, hours: int) -> pd.Series:
+    """SARIMA forecasts, issued only at the on-the-hour origins (scripts/baselines/sarima.py)."""
+    return pd.read_parquet(paths.RUNS / "sarima" / site / "forecasts.parquet")[str(hours)]
+
+
+# ---------------------------------------------------------------------------
+# Runs built on tuned models: variance networks, ensembles, SWAG, tickets, SGLD
+# ---------------------------------------------------------------------------
+
+def is_current(summary: dict) -> bool:
+    """Whether a derived run still refers to the canonical models. Its summary names them in source_runs."""
+    canon = canonical_runs(summary["arch"])
+    cell = summary["site"], summary["hours_ahead"]
+    return all((run := canon.get((*cell, int(seed)))) is not None and run["run_dir"].name == name
+               for seed, name in summary["source_runs"].items())
+
+
+def derived_runs(family: str, site: str, hours: int, seed: int | None = None) -> list[dict]:
+    """Current runs of runs/<family>/ for a cell, oldest first; each is its summary plus run_dir."""
+    out = []
+    for f in (paths.RUNS / family).glob("[!_]*/summary.json"):
+        s = read_summary(f)
+        if (s["site"], s["hours_ahead"], s.get("seed")) == (site, hours, seed) and is_current(s):
+            out.append({**s, "run_dir": f.parent})
+    return sorted(out, key=lambda s: s["provenance"]["written_utc"])
+
+
+def variance_run(arch: str, site: str, hours: int, seed: int) -> dict | None:
+    """The newest variance network fitted on the canonical model of a cell."""
+    return next(reversed(derived_runs(f"{arch}_variance", site, hours, seed)), None)
+
+
+def swag_runs(arch: str, site: str, hours: int, seed: int, lr: float | None = None) -> list[dict]:
+    """Current SWAG runs of a cell, oldest first; only those at one step if lr is given."""
+    return [r for r in derived_runs(f"{arch}_swag", site, hours, seed) if lr is None or r["protocol"]["swa_lr"] == lr]
+
+
+def swag_step_file(arch: str, hours: int) -> Path:
+    """Where scripts/uq/swag.py --select records the step it chose for an architecture and horizon."""
+    return paths.RUNS / f"{arch}_swag" / f"selected_lr_h{hours}.json"
+
+
+def sgld_dir(run: dict, arch: str, arm: str) -> Path:
+    """Directory shared by the chains of an SGLD arm. It names the tuned run, so another one gets another directory."""
+    return paths.RUNS / f"{arch}_sgld" / (f"{run['site']}_H{run['hours'] * 6}_seed{run['seed']}_{arm}_"
+                                          f"{run['run_dir'].name[-15:]}")

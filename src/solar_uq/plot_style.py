@@ -16,6 +16,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 
+from solar_uq import paths
+
 OKABE_ITO = {
     "blue": "#0072B2", "vermillion": "#D55E00", "green": "#009E73", "orange": "#E69F00",
     "sky": "#56B4E9", "purple": "#CC79A7", "yellow": "#F0E442", "black": "#000000",
@@ -35,7 +37,7 @@ MODEL = {
     "ConvGraph-LSTM": OKABE_ITO["sky"],
     "Fusion ResNet-LSTM": OKABE_ITO["purple"],
     "Fusion GraphSAGE-LSTM": OKABE_ITO["yellow"],      # draw with an INK edge: yellow is faint on white
-    "Surface only": OKABE_ITO["black"],
+    "Surface-only LSTM": OKABE_ITO["black"],
 }
 
 METHOD = {"Deep ensemble": OKABE_ITO["blue"], "MultiSWAG": OKABE_ITO["green"],
@@ -67,6 +69,15 @@ def _register_latin_modern_sans() -> None:
 def apply() -> None:
     _register_latin_modern_sans()
     plt.rcParams.update(RC)
+
+
+def save(fig, name: str) -> None:
+    folder = paths.RUNS / "figures" if paths.REHEARSAL else paths.FIGURES
+    folder.mkdir(parents=True, exist_ok=True)
+    for ext in ("pdf", "png"):
+        fig.savefig(folder / f"{name}.{ext}")
+    plt.close(fig)
+    print(f"saved {paths.rel(folder / name)}.pdf and .png", flush=True)
 
 
 def style_axes(ax) -> None:

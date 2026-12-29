@@ -1,11 +1,9 @@
 #!/usr/bin/env python
 """
-scripts/uq/sgld_step_screen.py — cheap screen for an SGLD regime that actually converges.
+Cheap screen for an SGLD regime that actually converges.
 
-The 4 x 2500-epoch run on GraphSAGE diverged (predictions reaching +/-25,000
-W/m^2 against a physical 0-1400). Rather than spend another 12 days per
-configuration, this screens many (prior_precision, step size) pairs with SHORT
-chains and asks one question: does the chain STAY in the warm-start basin?
+A full protocol takes days per configuration, so this screens (prior precision, step size) pairs
+with SHORT chains and asks one question: does the chain STAY near the solution it starts from?
 
 Screening signal: val_rmse_day after `--epochs` epochs, against the warm-start
 value and against persistence. A configuration is 'contained' if the chain ends
@@ -13,61 +11,52 @@ no worse than `--tol` times the warm-start error; only contained ones are worth
 a full multi-chain run with R-hat/ESS.
 
 Usage:
-    .venv/bin/python scripts/uq/sgld_step_screen.py --arch mlp --site uniandes \
-        --hours_ahead 6 --epochs 150
+    python scripts/uq/sgld_step_screen.py --arch mlp --site uniandes --hours_ahead 6 --epochs 150
 """
 from __future__ import annotations
 
-import argparse, json, time
-from pathlib import Path
+import argparse
+import json
+import time
 
-import pandas as pd
+import numpy as np
 import torch
 import torch.nn as nn
+from torch.utils.data import Subset
+
+from solar_uq import paths, zoo
+from solar_uq.data import make_loader
+from solar_uq.provenance import provenance
+from solar_uq.sgld import SGLD, likelihood_scale, sampling_mode
+from solar_uq.train import eval_model, seed_everything
 
 
-from solar_uq import paths
-from solar_uq.data import (GraphSeqDataset, PatchSeqDataset, TargetNormalizer,
-                           make_loader, preload_patch_cache, read_history_steps_from_manifest)
-from solar_uq.metrics import eval_persistence
-from solar_uq.sgld import SGLD, likelihood_scale
-from solar_uq.train import seed_everything, eval_model
-
-from solar_uq.run_select import find_optuna_best_params
-from solar_uq.zoo import SAT_ONLY_RUNS, build_model
-
-
-def run_one(arch, bp, ckpt, L, patch, dev, train_loader, val_loader, normalizer,
-            lr, lr_final, prior, epochs, day_threshold, seed, lik_scale, clip):
-    seed_everything(seed)
-    model = build_model(arch, bp, patch, L).to(dev)
-    st = torch.load(ckpt, map_location=dev, weights_only=True)
-    model.load_state_dict(st.get("model_state", st))
-    opt = SGLD(model.parameters(), lr=lr, weight_decay=prior,
-               lr_final=lr_final, total_steps=epochs * max(1, len(train_loader)),
-               schedule="poly", gamma=0.55)
+def run_one(model, train_loader, val_loader, normalizer, lr, prior, args, lik_scale, dev):
+    """Validation RMSE_day after a short chain that starts at the weights of `model`."""
+    seed_everything(args.seed)
+    opt = SGLD(model.parameters(), lr=lr, weight_decay=prior, lr_final=lr * 0.1,
+               total_steps=args.epochs * max(1, len(train_loader)), schedule="poly", gamma=0.55)
     lf = nn.MSELoss()
-    for _ in range(epochs):
-        model.train()
-        for x, y in train_loader:
+    for _ in range(args.epochs):
+        sampling_mode(model)
+        for *xs, y in train_loader:
             opt.zero_grad(set_to_none=True)
-            # negative log-posterior: likelihood carries the full dataset
-            (lik_scale * lf(model(x.to(dev, non_blocking=True)),
-                            y.to(dev, non_blocking=True))).backward()
-            if clip > 0:
-                torch.nn.utils.clip_grad_norm_(model.parameters(), clip)
+            # negative log-posterior: the likelihood carries the full dataset
+            (lik_scale * lf(model(*(x.to(dev) for x in xs)), y.to(dev))).backward()
+            if args.clip_grad_norm > 0:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip_grad_norm)
             opt.step()
-    return float(eval_model(model, val_loader, normalizer, day_threshold, dev)["rmse_day"])
+    return eval_model(model, val_loader, normalizer, args.day_threshold, dev)["rmse_day"]
 
 
 def main():
     p = argparse.ArgumentParser(description="Screen SGLD (prior, step) regimes")
-    p.add_argument("--arch", required=True, choices=list(SAT_ONLY_RUNS))
+    p.add_argument("--arch", required=True, choices=list(zoo.ARCHS))
     p.add_argument("--site", default="uniandes", choices=["uniandes", "elpaso"])
     p.add_argument("--hours_ahead", type=int, default=6, choices=[1, 3, 6])
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--patch", type=int, default=16)
-    p.add_argument("--optuna_version", default="v2", choices=["v1", "v2"])
+    p.add_argument("--k_neighbors", type=int, default=8, help="convgraph only")
     p.add_argument("--epochs", type=int, default=150)
     p.add_argument("--priors", type=float, nargs="+", default=[1.0, 10.0, 1000.0])
     p.add_argument("--lrs", type=float, nargs="+", default=[1e-7, 1e-8, 1e-9])
@@ -84,47 +73,29 @@ def main():
                    help="0 = use the tuned batch. A screen with the tuned batch (often 16) costs "
                         "n/16 steps per epoch and is NOT cheap; override it to screen quickly. "
                         "Noise accumulates per STEP, so confirm the winner at the tuned batch.")
-    p.add_argument("--num_workers", type=int, default=2)
     p.add_argument("--day_threshold", type=float, default=20.0)
-    p.add_argument("--warm_start_ckpt", default=None)
-    p.add_argument("--device", default=("cuda" if torch.cuda.is_available() else "cpu"))
     args = p.parse_args()
 
-    cfg = SAT_ONLY_RUNS[args.arch]; dev = args.device
-    horizon = {1: 1.0, 3: 3.0, 6: 6.0}[args.hours_ahead]
-    SITE_DIR = paths.manifest_dir(args.site, args.hours_ahead)
-    PATCHES = paths.patch_dir(args.site, args.patch)
-    preload_patch_cache(PATCHES)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    cell = zoo.canonical_run(args.arch, args.site, args.hours_ahead, args.seed)
+    bp = cell["best_params"]
+    D = zoo.build_data(args.arch, args.site, args.hours_ahead, args.seed, args.patch, args.k_neighbors,
+                       args.day_threshold)
+    norm, train = D["normalizer"], D["train"]
+    zoo.freeze_inputs(train)
+    lik_scale = likelihood_scale(len(train), args.sgld_sigma2)
+    if args.subsample_train > 0:
+        rng = np.random.default_rng(args.seed)
+        train = Subset(train, rng.choice(len(train), min(args.subsample_train, len(train)), replace=False))
+    bs = args.batch_size or bp["batch_size"]
+    train_loader = make_loader(train, bs, shuffle=True, num_workers=zoo.loader_workers(args.arch), seed=args.seed, device=dev)
+    val_loader = make_loader(D["val"], bs, shuffle=False, num_workers=0, seed=args.seed, device=dev)
 
-    bp, found = find_optuna_best_params(paths.RUNS / cfg[args.optuna_version],
-                                        args.site, horizon, args.seed)
-    ckpt = args.warm_start_ckpt or found
-    if not ckpt or not Path(ckpt).exists():
-        raise SystemExit(f"No warm-start checkpoint (found={found}).")
+    def tuned():
+        return zoo.load_canonical(args.arch, cell, D, args.patch, args.k_neighbors, dev)
 
-    train_man = pd.read_parquet(SITE_DIR / "manifest_train.parquet")
-    val_man = pd.read_parquet(SITE_DIR / "manifest_val.parquet")
-    L = read_history_steps_from_manifest(train_man)
-    normalizer = TargetNormalizer.from_train(train_man["y"].astype(float).to_numpy())
-    ground = pd.read_parquet(paths.ground_parquet(args.site))
-    pers = eval_persistence(val_man, ground, args.day_threshold)["rmse_day"]
-
-    DS = GraphSeqDataset if cfg["dataset"] == "graph" else PatchSeqDataset
-    bs = args.batch_size if args.batch_size > 0 else int(bp.get("batch_size", 32))
-    train_fit = (train_man.sample(n=min(args.subsample_train, len(train_man)),
-                                  random_state=args.seed).reset_index(drop=True)
-                 if args.subsample_train > 0 else train_man)
-    train_loader = make_loader(DS(train_fit, PATCHES, normalizer), bs, shuffle=True,
-                               num_workers=args.num_workers, seed=args.seed, device=dev)
-    val_loader = make_loader(DS(val_man, PATCHES, normalizer), bs, shuffle=False,
-                             num_workers=0, seed=args.seed, device=dev)
-
-    # warm-start reference
-    m0 = build_model(args.arch, bp, args.patch, L).to(dev)
-    st = torch.load(ckpt, map_location=dev, weights_only=True)
-    m0.load_state_dict(st.get("model_state", st))
-    warm = float(eval_model(m0, val_loader, normalizer, args.day_threshold, dev)["rmse_day"])
-    lik_scale = likelihood_scale(len(train_man), args.sgld_sigma2)
+    warm = eval_model(tuned(), val_loader, norm, args.day_threshold, dev)["rmse_day"]
+    pers = D["baseline_val"]["rmse_day"]
     print(f"\nSGLD SCREEN | {args.arch} {args.site} h{args.hours_ahead} | epochs={args.epochs}")
     print(f"  warm-start val_rmse_day={warm:.1f} | persistence={pers:.1f} | "
           f"contained if <= {args.tol*warm:.1f}")
@@ -137,9 +108,7 @@ def main():
     for prior in args.priors:
         for lr in args.lrs:
             t0 = time.time()
-            v = run_one(args.arch, bp, ckpt, L, args.patch, dev, train_loader, val_loader,
-                        normalizer, lr, lr * 0.1, prior, args.epochs, args.day_threshold,
-                        args.seed, lik_scale, args.clip_grad_norm)
+            v = run_one(tuned(), train_loader, val_loader, norm, lr, prior, args, lik_scale, dev)
             ratio = v / warm
             ok = ratio <= args.tol
             rows.append({"prior_precision": prior, "sgld_lr": lr, "val_rmse_day": v,
@@ -151,8 +120,9 @@ def main():
     out = paths.RUNS / f"{args.arch}_sgld_screen"
     out.mkdir(parents=True, exist_ok=True)
     f = out / f"{args.site}_h{args.hours_ahead}_seed{args.seed}_ep{args.epochs}.json"
-    f.write_text(json.dumps({"arch": args.arch, "site": args.site,
-                             "horizon_hours": horizon, "seed": args.seed,
+    f.write_text(json.dumps({"provenance": provenance(), "arch": args.arch, "site": args.site,
+                             "hours_ahead": args.hours_ahead, "seed": args.seed,
+                             "source_runs": {args.seed: cell["run_dir"].name},
                              "epochs": args.epochs, "warm_start_val_rmse_day": warm,
                              "persistence_val_rmse_day": pers, "grid": rows}, indent=2))
     best = sorted([r for r in rows if r["contained"]], key=lambda r: r["ratio_vs_warm"])

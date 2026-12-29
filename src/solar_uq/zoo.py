@@ -1,154 +1,118 @@
-"""One registry for every architecture the uncertainty tools can run on.
+"""The architectures of the study: how to build each one and the data it reads.
 
-Why this exists: the UQ scripts (uq/sgld, uq/deep_ensemble, uq/sgld_multichain,
-uq/combined_uq, uq/variance_net) each carried their
-own registry, and it knew only resnet, graphsage and mlp -- the satellite-only
-families. The models the project now reports are the FlatMLP, the fusion
-models and ConvGraph-LSTM, and none of the last two could be built by any UQ
-tool. New tools (scripts/uq/swag.py) go through this module so that adding an
-architecture is one entry, not five edits.
-
-Two-input models (fusion: satellite + tabular; convgraph: centre + neighbours)
-yield 3-tuples from their datasets; train.eval_model / collect_predictions
-handle them with ``fusion=True``, exposed here as ``two_input``.
+Every script that trains, scores or samples a network goes through this module, so adding an
+architecture is one label, one branch of build_data, one of build_model and one search space
+(scripts/tuning/tune.py).
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import pandas as pd
 import torch
+from torch.utils.data import default_collate
 
 from solar_uq import paths
 from solar_uq.data import (
-    GraphSeqDataset, NeighborPoolDataset, PatchSeqDataset, TargetNormalizer,
-    preload_patch_cache, read_history_steps_from_manifest,
+    GraphSeqDataset, NeighborPoolDataset, PatchMeanDataset, PatchSeqDataset, TargetNormalizer, make_loader,
+    read_history_steps_from_manifest,
 )
-from solar_uq.loaders import FusionGraphSeqDataset, FusionPatchSeqDataset
+from solar_uq.ground import ground_record
+from solar_uq.input_std import InputStd
+from solar_uq.loaders import FEATURES, FusionGraphSeqDataset, FusionPatchSeqDataset, SurfaceSeqDataset, compute_tab_stats
 from solar_uq.metrics import eval_persistence
+from solar_uq.run_select import canonical_run
+from solar_uq.train import collect_predictions
 
-
-ARCHS = {
-    "mlp":              dict(runs="mlp_optuna",               two_input=False),
-    "resnet":           dict(runs="resnet_lstm_optuna_v2",    two_input=False),
-    "graphsage":        dict(runs="graphsage_lstm_optuna_v2", two_input=False),
-    "convgraph":        dict(runs="convgraph_lstm",           two_input=True),
-    "fusion_resnet":    dict(runs="fusion_resnet_lstm",       two_input=True),
-    "fusion_graphsage": dict(runs="fusion_graphsage_lstm",    two_input=True),
+ARCHS = {                     # name of the family under runs/ -> label in tables and figures
+    "surface_only":     "Surface-only LSTM",
+    "mlp":              "FlatMLP",
+    "resnet":           "ResNet-LSTM",
+    "graphsage":        "GraphSAGE-LSTM",
+    "graphsage_fixed":  "GraphSAGE-LSTM (fixed graph)",     # ablation: 8-neighbour grid instead of the tuned graph
+    "convgraph":        "ConvGraph-LSTM",
+    "fusion_resnet":    "Fusion ResNet-LSTM",
+    "fusion_graphsage": "Fusion GraphSAGE-LSTM",
 }
-
-# The satellite-only families as the older UQ tools in scripts/uq/ (sgld,
-# deep_ensemble, sgld_multichain, mc_dropout, combined_uq, sgld_step_screen,
-# variance_net) see them: two Optuna study versions (v1: fixed 8-neighbour
-# graph; v2: tuned k-NN graph; the MLP has only one), the directory each tool
-# writes to, and which dataset class feeds them. It used to be copied into
-# scripts/uq/sgld.py and scripts/uq/variance_net.py.
-SAT_ONLY_RUNS = {
-    "resnet": dict(v1="resnet_lstm_optuna", v2="resnet_lstm_optuna_v2",
-                   sgld="resnet_lstm_sgld", variance="resnet_lstm_variance", dataset="patch"),
-    "graphsage": dict(v1="graphsage_lstm_optuna", v2="graphsage_lstm_optuna_v2",
-                      sgld="graphsage_lstm_sgld", variance="graphsage_lstm_variance",
-                      dataset="graph"),
-    "mlp": dict(v1="mlp_optuna", v2="mlp_optuna",
-                sgld="mlp_sgld", variance="mlp_variance", dataset="patch"),
-}
+RELOAD_TOLERANCE = 0.5                  # W/m2 between a saved forecast and its repetition on another device
+IN_MEMORY = ("surface_only", "mlp")     # datasets held as tensors: loader workers only slow them down
 
 
-def _val_key(s: dict) -> float:
-    """Validation RMSE_day used for canonical selection (lowest wins)."""
-    bm = s.get("best_model") if isinstance(s.get("best_model"), dict) else {}
-    fv = bm.get("final_val") or s.get("final_val") or {}
-    if isinstance(fv.get("rmse_day"), (int, float)):
-        return float(fv["rmse_day"])
-    o = s.get("optuna") or {}
-    for k in ("best_value_val_rmse_day", "best_val_rmse_day", "best_value"):
-        if isinstance(o.get(k), (int, float)):
-            return float(o[k])
-    return float("inf")
-
-
-def canonical_run(arch: str, site: str, hours: int, seed: int) -> dict:
-    """Canonical tuned run of a cell: best_params, checkpoint (or None), summary.
-
-    Same rule as solar_uq.run_select (lowest validation RMSE_day), but it does
-    not require a checkpoint: several cells lost theirs, and a tool that can
-    retrain from best_params should still be able to use them.
-    """
-    root = paths.RUNS / ARCHS[arch]["runs"]
-    best = None
-    for d in sorted(root.iterdir()) if root.exists() else []:
-        if d.name.startswith("_") or not (d / "summary.json").is_file():
-            continue
-        try:
-            s = json.load(open(d / "summary.json", encoding="utf-8"))
-        except Exception:
-            continue
-        h = (s.get("temporal") or {}).get("horizon_hours")
-        bp = (s.get("optuna") or {}).get("best_params")
-        if s.get("site") != site or s.get("seed") != seed or h is None or not bp:
-            continue
-        if int(round(float(h))) != hours:
-            continue
-        v = _val_key(s)
-        if best is None or v < best["val"]:
-            ck = d / "best_model.pt"
-            best = dict(run_dir=d, best_params=bp, val=v, summary=s,
-                        ckpt=ck if ck.is_file() else None)
-    if best is None:
-        raise SystemExit(f"no hay corrida con best_params para {arch} {site} h{hours} seed{seed}")
-    return best
+def loader_workers(arch: str) -> int:
+    """One number for every tool: the training draws of the ConvGraph tiles depend on it."""
+    return 0 if arch in IN_MEMORY else 2
 
 
 def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
                k_neighbors: int = 8, day_threshold: float = 20.0, day_only: bool = False) -> dict:
-    """Datasets, normaliser and persistence baselines, built as the tuning scripts do.
+    """Datasets, input statistics, normaliser and persistence baselines of a cell.
 
     day_only keeps the samples with y >= day_threshold in the three datasets. The normaliser and
     the tabular statistics still come from the whole training manifest, as for the mean models.
+    A rehearsal keeps a few samples of each split (paths.rehearsal_draw).
     """
-    site_dir = paths.manifest_dir(site, hours)
-    patches = paths.patch_dir(site, patch)
-    ground_path = paths.ground_parquet(site)
-    preload_patch_cache(patches)
-    mans = {k: pd.read_parquet(site_dir / f"manifest_{k}.parquet") for k in ("train", "val", "test")}
+    cell = paths.manifest_dir(site, hours)
+    mans = {k: pd.read_parquet(cell / f"manifest_{k}.parquet")
+            for k in ("train", "val", "test")}
     L = read_history_steps_from_manifest(mans["train"])
     normalizer = TargetNormalizer.from_train(mans["train"]["y"].astype(float).to_numpy())
-    ground = pd.read_parquet(ground_path)
     split = mans
     if day_only:
-        split = {k: m[m["y"] >= day_threshold].reset_index(drop=True) for k, m in mans.items()}
-    d_tab = 0
-    if arch in ("fusion_resnet", "fusion_graphsage"):
-        tab_stats = FusionPatchSeqDataset.compute_tab_stats(
-            mans["train"], patches, normalizer, ground_path, n_samples=5_000, seed=seed)
-        d_tab = tab_stats["d_tab"]
-        DS = FusionGraphSeqDataset if arch == "fusion_graphsage" else FusionPatchSeqDataset
-        mk = lambda m: DS(m, patches, normalizer, ground_path, tab_stats=tab_stats)
+        split = {k: m[m["y"] >= day_threshold].reset_index(drop=True) for k, m in split.items()}
+    if paths.REHEARSAL:
+        split = {k: paths.rehearsal_draw(k, m) for k, m in split.items()}
+
+    patches, d_tab = paths.patch_dir(site, patch), 0
+    if arch == "surface_only" or arch.startswith("fusion_"):
+        stats = compute_tab_stats(mans["train"], normalizer, site)
+        d_tab = len(FEATURES)
+    if arch == "surface_only":
+        mk = lambda k, m: SurfaceSeqDataset(m, normalizer, site, stats)
+    elif arch == "fusion_resnet":
+        mk = lambda k, m: FusionPatchSeqDataset(m, patches, normalizer, site, stats)
+    elif arch == "fusion_graphsage":
+        mk = lambda k, m: FusionGraphSeqDataset(m, patches, normalizer, site, stats)
     elif arch == "convgraph":
-        pool = paths.neighbor_pool_dir(site)
-        mk = lambda m: NeighborPoolDataset(m, patches, pool, normalizer, k_neighbors=k_neighbors)
-    elif arch == "graphsage":
-        mk = lambda m: GraphSeqDataset(m, patches, normalizer)
+        mk = lambda k, m: NeighborPoolDataset(m, patches, paths.neighbor_pool_dir(site), normalizer, k_neighbors,
+                                              fixed_draw=k != "train")
+    elif arch in ("graphsage", "graphsage_fixed"):
+        mk = lambda k, m: GraphSeqDataset(m, patches, normalizer)
+    elif arch == "mlp":
+        mk = lambda k, m: PatchMeanDataset(m, patches, normalizer)
+    elif arch == "resnet":
+        mk = lambda k, m: PatchSeqDataset(m, patches, normalizer)
     else:
-        mk = lambda m: PatchSeqDataset(m, patches, normalizer)
-    if arch == "mlp":
-        from solar_uq.data import MeanPatchCache
-        _mk = mk
-        mk = lambda m: MeanPatchCache(_mk(m))
+        raise ValueError(f"unknown architecture: {arch}")
+
+    ground = ground_record(site)
     return dict(
-        train=mk(split["train"]), val=mk(split["val"]), test=mk(split["test"]),
-        normalizer=normalizer, L=L, d_tab=d_tab,
-        baseline_val=eval_persistence(mans["val"], ground, day_threshold),
-        baseline_test=eval_persistence(mans["test"], ground, day_threshold),
+        {k: mk(k, m) for k, m in split.items()}, normalizer=normalizer, L=L, d_tab=d_tab,
+        bands=json.loads((cell / "dataset_meta.json").read_text())["bands"],
+        origins={k: pd.DatetimeIndex(pd.to_datetime(m["t_label"], utc=True)) for k, m in split.items()},
+        baseline_val=eval_persistence(split["val"], ground, day_threshold),
+        baseline_test=eval_persistence(split["test"], ground, day_threshold),
     )
 
 
 def build_model(arch: str, bp: dict, patch: int, L: int, d_tab: int = 0,
-                k_neighbors: int = 8) -> torch.nn.Module:
-    """Instantiate an architecture from its Optuna best_params (on CPU)."""
+                k_neighbors: int = 8, bands: dict | None = None) -> torch.nn.Module:
+    """Instantiate an architecture from the parameters its search chose (on CPU).
+
+    Every architecture that reads images gets the same standardisation of the bands in front
+    (solar_uq.input_std). A model that is going to be trained needs ``bands``, from build_data; one
+    that is going to load a checkpoint takes them from it.
+    """
+    model = _bare_model(arch, bp, patch, L, d_tab, k_neighbors)
+    return model if arch == "surface_only" else InputStd(model, bands)
+
+
+def _bare_model(arch: str, bp: dict, patch: int, L: int, d_tab: int, k_neighbors: int) -> torch.nn.Module:
+    if arch == "surface_only":
+        from solar_uq.models.surface_only_lstm import SurfaceOnlyLSTM
+        return SurfaceOnlyLSTM(d_tab=d_tab, emb_dim=bp["emb_dim"], hidden_t=bp["hidden_t"],
+                               n_lstm_layers=bp["n_lstm_layers"], dropout=bp["dropout"])
     if arch == "mlp":
         from solar_uq.models.mlp import FlatMLP
         return FlatMLP(L=L, C=16, n_layers=bp["n_layers"], hidden_dim=bp["hidden_dim"],
@@ -161,21 +125,17 @@ def build_model(arch: str, bp: dict, patch: int, L: int, d_tab: int = 0,
             return ResNetLSTM(**kw)
         from solar_uq.models.fusion.fusion_resnet_lstm import FusionResNetLSTM
         return FusionResNetLSTM(d_tab=d_tab, tab_hidden=bp.get("tab_hidden", 64), **kw)
-    if arch in ("graphsage", "fusion_graphsage"):
-        from solar_uq.models.graphsage_lstm import (
-            GraphSAGE_LSTM, build_edge_index_8n, build_weighted_knn_edge_index)
-        if "k_neighbors" in bp:
-            ei, ew = build_weighted_knn_edge_index(patch, bp["k_neighbors"])
-        else:
-            ei, ew = build_edge_index_8n(patch), None
+    if arch in ("graphsage", "graphsage_fixed", "fusion_graphsage"):
+        from solar_uq.models.graphsage_lstm import GraphSAGE_LSTM, grid_adjacency
+        adjacency = grid_adjacency(patch, 8, weighted=False) if arch == "graphsage_fixed" \
+            else grid_adjacency(patch, bp["k_neighbors"])
         kw = dict(in_dim=16, hidden_g=bp["hidden_g"], n_sage_layers=bp["n_sage_layers"],
                   hidden_t=bp["hidden_t"], n_lstm_layers=bp.get("n_lstm_layers", 1),
-                  dropout_head=bp.get("dropout_head", 0.0), input_bn=bp.get("input_bn", False),
-                  concat_agg=bp.get("concat_agg", True), edge_index=ei, edge_weight=ew)
-        if arch == "graphsage":
-            return GraphSAGE_LSTM(**kw)
+                  dropout_head=bp.get("dropout_head", 0.0), concat_agg=bp.get("concat_agg", True))
+        if arch != "fusion_graphsage":
+            return GraphSAGE_LSTM(adjacency, **kw)
         from solar_uq.models.fusion.fusion_graphsage_lstm import FusionGraphSAGE_LSTM
-        return FusionGraphSAGE_LSTM(d_tab=d_tab, tab_hidden=bp.get("tab_hidden", 64), **kw)
+        return FusionGraphSAGE_LSTM(adjacency, d_tab=d_tab, tab_hidden=bp.get("tab_hidden", 64), **kw)
     if arch == "convgraph":
         from solar_uq.models.convgraph_lstm import ConvGraphLSTM
         return ConvGraphLSTM(
@@ -183,7 +143,49 @@ def build_model(arch: str, bp: dict, patch: int, L: int, d_tab: int = 0,
             base_n=bp["base_n"], emb_n=bp["emb_n"], hidden_g=bp["hidden_g"],
             n_sage_layers=bp["n_sage_layers"], concat_agg=bp["concat_agg"],
             hidden_t=bp["hidden_t"], n_lstm_layers=bp["n_lstm_layers"], dropout=bp["dropout"])
-    raise ValueError(f"arquitectura desconocida: {arch}")
+    raise ValueError(f"unknown architecture: {arch}")
+
+
+def freeze_inputs(train) -> None:
+    """Give each training sample of ConvGraph the same tiles every time. SGLD samples the posterior given a
+    data set, and inputs drawn again at every step would not be one."""
+    if hasattr(train, "fixed_draw"):
+        train.fixed_draw = True
+
+
+def tuned_dropout(bp: dict) -> float:
+    return float(bp.get("dropout", bp.get("dropout_head", 0.0)))
+
+
+def load_state(model: torch.nn.Module, ckpt: Path) -> None:
+    """Load the weights of a checkpoint written by scripts/tuning/tune.py or by the uncertainty tools."""
+    model.load_state_dict(torch.load(ckpt, map_location="cpu", weights_only=False)["model_state"])
+
+
+@torch.no_grad()
+def load_canonical(arch: str, cell: dict, D: dict, patch: int = 16, k_neighbors: int = 8, device: str = "cpu") -> torch.nn.Module:
+    """The tuned model of a cell, in evaluation mode, once it has repeated the test forecasts its run saved.
+
+    Every uncertainty tool starts here. A checkpoint that belongs to another configuration, other data or
+    another version of the code gives other forecasts, and stops the tool before it computes anything.
+    """
+    model = build_model(arch, cell["best_params"], patch, D["L"], D["d_tab"], k_neighbors)
+    load_state(model, cell["ckpt"])
+    model.to(device).eval()
+    saved = np.load(cell["run_dir"] / "test_pred.npz")
+    row = pd.Series(np.arange(len(saved["t"])), index=pd.DatetimeIndex(saved["t"]).as_unit("ns"))
+    here = D["origins"]["test"].tz_localize(None).as_unit("ns")
+    pick = np.unique(np.linspace(0, len(here) - 1, min(256, len(here))).round().astype(int))
+    if paths.REHEARSAL:                  # each tool draws its own few samples
+        pick = pick[here[pick].isin(row.index)]
+    rows = row[here[pick]].to_numpy()
+    *xs, y = default_collate([D["test"][int(i)] for i in pick])
+    same_y = np.allclose(D["normalizer"].denormalize(y.numpy()), saved["y"][rows], atol=0.01)
+    gap = np.abs(D["normalizer"].denormalize(model(*(x.to(device) for x in xs)).cpu().numpy()) - saved["yhat"][rows]).max()
+    if not same_y or gap > RELOAD_TOLERANCE:
+        raise SystemExit(f"{arch}/{cell['run_dir'].name}: the reloaded model does not repeat its saved test forecasts "
+                         f"(largest gap {gap:.2f} W/m2, same targets: {same_y})")
+    return model
 
 
 @torch.no_grad()
@@ -191,58 +193,18 @@ def member_test_predictions(arch: str, site: str, hours: int, seeds, patch: int 
                             day_threshold: float = 20.0, device: str = "cpu", heads=None) -> dict:
     """Test predictions (W/m^2) of the canonical tuned model of each seed, for ensembles.
 
-    Each member is evaluated on the data its own seed builds (the fusion models' tabular statistics
-    depend on it); the test targets must then agree, which is checked. `heads`, if given, maps a
-    seed to an extra model fed the same inputs (a variance net); its raw outputs are returned too.
+    `heads`, if given, maps a seed to an extra model fed the same inputs (a variance net); its raw
+    outputs are returned too.
     """
-    from solar_uq.data import make_loader
-    two = ARCHS[arch]["two_input"]
-    out = dict(y=None, mu={}, raw={}, cells={}, persistence_test=None, L=None)
+    D = build_data(arch, site, hours, 0, patch, k_neighbors, day_threshold)
+    loader = make_loader(D["test"], 64, shuffle=False, num_workers=0, seed=0, device=device)
+    out = dict(y=None, mu={}, raw={}, cells={}, persistence_test=D["baseline_test"], L=D["L"], normalizer=D["normalizer"])
     for s in seeds:
         cell = canonical_run(arch, site, hours, s)
-        if cell["ckpt"] is None:
-            raise SystemExit(f"SIN_CKPT {arch} {site} h{hours} s{s}: {cell['run_dir'].name} no tiene best_model.pt")
-        D = build_data(arch, site, hours, s, patch, k_neighbors, day_threshold)
-        model = build_model(arch, cell["best_params"], patch, D["L"], D["d_tab"], k_neighbors)
-        load_state(model, cell["ckpt"])
-        model = model.to(device).eval()
-        extra = heads(s, cell, D) if heads else None
-        loader = make_loader(D["test"], 64, shuffle=False, num_workers=0, seed=0, device=device)
-        ys, mus, raws = [], [], []
-        for batch in loader:
-            x = inputs(batch, two, device)
-            mus.append(model(*x).cpu().numpy())
-            ys.append(batch[-1].numpy())
-            if extra is not None:
-                raws.append(extra(*x).cpu())
-        norm = D["normalizer"]
-        y = norm.denormalize(np.concatenate(ys))
-        if out["y"] is None:
-            out.update(y=y, persistence_test=D["baseline_test"], L=D["L"], normalizer=norm)
-        elif not np.allclose(out["y"], y, atol=1e-3):
-            raise RuntimeError(f"seed {s}: the test targets differ from the first member's")
-        out["mu"][s] = norm.denormalize(np.concatenate(mus))
+        model = load_canonical(arch, cell, D, patch, k_neighbors, device)
+        out["y"], out["mu"][s] = collect_predictions(model, loader, D["normalizer"], device)
         out["cells"][s] = cell
-        if extra is not None:
-            out["raw"][s] = torch.cat(raws)
+        if heads:
+            head = heads(s, cell, D)
+            out["raw"][s] = torch.cat([head(*(x.to(device) for x in xs)).cpu() for *xs, _ in loader])
     return out
-
-
-def variance_family(arch: str) -> str:
-    """runs/ folder of the variance networks of an architecture (older names kept)."""
-    return SAT_ONLY_RUNS[arch]["variance"] if arch in SAT_ONLY_RUNS else f"{arch}_variance"
-
-
-def inputs(batch, two_input: bool, device) -> tuple:
-    """Model inputs of a loader batch on the device (the target is the last element)."""
-    xs = batch[:2] if two_input else batch[:1]
-    return tuple(x.to(device, non_blocking=True) for x in xs)
-
-
-def load_state(model: torch.nn.Module, ckpt: Optional[Path]) -> bool:
-    """Load a tuning-script checkpoint; returns False if there is none."""
-    if ckpt is None:
-        return False
-    obj = torch.load(ckpt, map_location="cpu", weights_only=False)
-    model.load_state_dict(obj["model_state"] if isinstance(obj, dict) and "model_state" in obj else obj)
-    return True

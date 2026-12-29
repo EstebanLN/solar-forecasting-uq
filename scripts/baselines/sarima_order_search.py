@@ -1,132 +1,65 @@
 #!/usr/bin/env python
-"""Standalone, memory-safe SARIMA grid search for raw hourly GHI.
+"""Shortlist of SARIMA orders for the GHI sampled at each full hour, by AIC on the training split.
 
-Same computation as notebook 05b cell-12, extracted to a script because
-running 144 sequential SARIMAX fits inside a single long-lived process
-(e.g. a Jupyter kernel) accumulates RSS via allocator fragmentation and
-can push the system into OOM when run alongside the GPU training pipelines.
+    python scripts/baselines/sarima_order_search.py --workers 8
 
-Mitigations here:
-  - gc.collect() + malloc_trim(0) after every fit to return freed memory to the OS
-  - results written incrementally to CSV (crash-safe, resumable view of progress)
-  - intended to be run under `ulimit -v` so a runaway process dies cleanly
-    instead of starving the rest of the system
+Fits SARIMA(p,1,q)(P,1,Q)[24] with p, q in 0..3 and P, Q in 0..1 (60 orders) on the last 18 months of training
+of each site. The AIC only shortens the list: with the gaps of El Paso many estimations do not converge, and
+the likelihoods of those are not comparable. An order is kept if it converges at both sites, and orders are
+ranked by their distance to the lowest AIC at the site where that distance is larger. The first six are
+solar_uq.baselines.sarima.CANDIDATES, among which scripts/baselines/sarima.py chooses on validation.
+
+Output: results/sarima_orders.csv.
 """
 from __future__ import annotations
 
 import argparse
-import ctypes
-import gc
 import itertools
 import time
+import warnings
+from concurrent.futures import ProcessPoolExecutor
 
 import pandas as pd
 
-
-from statsmodels.tsa.statespace.sarimax import SARIMAX
-import warnings
 from solar_uq import paths
-warnings.filterwarnings("ignore")
+from solar_uq.baselines.sarima import hourly_on_the_hour
+from solar_uq.ground import ground_record
+from solar_uq.run_select import SITES
 
-_p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-_p.add_argument("site", nargs="?", default="elpaso", choices=["elpaso", "uniandes"])
-SITE = _p.parse_args().site
-
-MANIFEST_DIR = paths.MANIFESTS
-RESULTS_DIR  = paths.RESULTS
-RESULTS_DIR.mkdir(exist_ok=True)
-OUT_CSV = RESULTS_DIR / f"sarima_grid_search_{SITE}.csv"
-
-try:
-    _libc = ctypes.CDLL("libc.so.6")
-except OSError:
-    _libc = None
+HOURS_USED = 18 * 30 * 24
+ORDERS = [((p, 1, q), (P, 1, Q, 24)) for p, q, P, Q in itertools.product(range(4), range(4), range(2), range(2)) if p or q]
 
 
-def release_memory() -> None:
-    gc.collect()
-    if _libc is not None:
-        _libc.malloc_trim(0)
+def fit(site: str, order: tuple, seasonal: tuple) -> dict:
+    from statsmodels.tsa.statespace.sarimax import SARIMAX
+    t0, ground = time.time(), ground_record(site)
+    ghi = hourly_on_the_hour(ground["ghi"].where(ground["measured"]))
+    t = pd.to_datetime(pd.read_parquet(paths.manifest_dir(site, 1) / "manifest_train.parquet")["t_label"], utc=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r = SARIMAX(ghi.loc[t.min():t.max()].iloc[-HOURS_USED:], order=order, seasonal_order=seasonal, enforce_stationarity=False,
+                    enforce_invertibility=False).fit(disp=False, maxiter=150, low_memory=True)
+    print(f"{site} SARIMA{order}{seasonal}: AIC {r.aic:.1f}, converged {r.mle_retvals['converged']}, {time.time() - t0:.0f} s", flush=True)
+    return dict(site=site, order=str(order), seasonal=str(seasonal), aic=r.aic, bic=r.bic, converged=r.mle_retvals["converged"])
 
 
-print(f"Site: {SITE}")
-ground = pd.read_parquet(paths.ground_parquet(SITE))
-ghi_hourly = ground["ghi"].resample("1h").mean().dropna()
+def shortlist(fits: pd.DataFrame) -> pd.DataFrame:
+    """Orders that converge at every site, by their largest distance to the lowest AIC."""
+    good = fits[fits["converged"]].pivot(index=["order", "seasonal"], columns="site", values="aic").dropna()
+    return (good - good.min()).assign(worst=lambda d: d.max(axis=1)).sort_values("worst")
 
-man_dir = MANIFEST_DIR / SITE / "h1"
-train_man = pd.read_parquet(man_dir / "manifest_train.parquet")
-t_labels = pd.to_datetime(train_man["t_label"], utc=True)
-train_start, train_end = t_labels.min(), t_labels.max()
 
-ghi_train = ghi_hourly.loc[(ghi_hourly.index >= train_start) & (ghi_hourly.index <= train_end)]
-print(f"Training period: {train_start.date()} -> {train_end.date()}")
-print(f"ghi_train: {len(ghi_train):,} hourly observations")
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--workers", type=int, default=4)
+    a = p.parse_args()
+    jobs = [(site, *o) for site in SITES for o in ORDERS]
+    with ProcessPoolExecutor(a.workers) as ex:
+        fits = pd.DataFrame(ex.map(fit, *zip(*jobs)))
+    paths.RESULTS.mkdir(exist_ok=True)
+    fits.to_csv(paths.RESULTS / "sarima_orders.csv", index=False)
+    print(shortlist(fits).head(10).round(1).to_string())
 
-del ground, ghi_hourly, train_man, t_labels
-release_memory()
 
-P_RANGE = [0, 1]
-Q_RANGE = [0, 1]
-p_RANGE = [0, 1, 2, 3]
-q_RANGE = [0, 1, 2, 3]
-D, d = 1, 1
-m = 24
-
-ghi_search = ghi_train.iloc[-18 * 30 * 24 :]
-print(f"Grid search on {len(ghi_search):,} obs (last 18 months of training)")
-
-combos = [
-    (p, q, P, Q)
-    for p, q, P, Q in itertools.product(p_RANGE, q_RANGE, P_RANGE, Q_RANGE)
-    if not (p == 0 and q == 0)
-]
-total = len(combos)
-print(f"Grid size: {total} models\n")
-
-results: list[dict] = []
-done = 0
-
-for p, q, P, Q in combos:
-    t0 = time.time()
-    try:
-        mod = SARIMAX(
-            ghi_search,
-            order=(p, d, q),
-            seasonal_order=(P, D, Q, m),
-            enforce_stationarity=False,
-            enforce_invertibility=False,
-        )
-        fit = mod.fit(disp=False, maxiter=150, low_memory=True)
-        results.append(
-            {
-                "order": (p, d, q),
-                "seasonal": (P, D, Q, m),
-                "aic": fit.aic,
-                "bic": fit.bic,
-                "converged": fit.mle_retvals.get("converged", True),
-            }
-        )
-        done += 1
-        elapsed = time.time() - t0
-        print(
-            f"  [{done}/{total}] SARIMAX{(p, d, q)}x{(P, D, Q, m)}  "
-            f"AIC={fit.aic:.1f}  BIC={fit.bic:.1f}  {elapsed:.0f}s",
-            flush=True,
-        )
-        del mod, fit
-    except Exception as e:
-        print(f"  FAIL  SARIMAX{(p, d, q)}x{(P, D, Q, m)}: {e}", flush=True)
-    finally:
-        release_memory()
-
-    # Write progress incrementally so partial results survive a crash/kill.
-    if results:
-        grid_df = pd.DataFrame(results).sort_values("aic").reset_index(drop=True)
-        grid_df_serializable = grid_df.copy()
-        grid_df_serializable["order"] = grid_df_serializable["order"].astype(str)
-        grid_df_serializable["seasonal"] = grid_df_serializable["seasonal"].astype(str)
-        grid_df_serializable.to_csv(OUT_CSV, index=False)
-
-print(f"\nDone. {done}/{total} models fitted. Saved to: {OUT_CSV}")
-print("\nTop 10 by AIC:")
-print(pd.DataFrame(results).sort_values("aic").head(10).to_string(index=False))
+if __name__ == "__main__":
+    main()

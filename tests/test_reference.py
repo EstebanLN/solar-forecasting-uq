@@ -2,7 +2,6 @@ import numpy as np
 import pandas as pd
 
 from solar_uq.baselines.reference import LEVELS, ReferenceForecaster
-from solar_uq.clearsky import interpolated, not_measured
 from solar_uq.intervals import gaussian_crps, interval_score, quantile_crps, sharpness
 
 
@@ -58,7 +57,7 @@ def test_reference_bands_are_calibrated_on_their_own_climate():
         assert (np.diff(q, axis=1) >= 0).all()
         lo, hi = q[:, np.searchsorted(LEVELS, 0.05)], q[:, np.searchsorted(LEVELS, 0.95)]
         assert abs(np.mean(((y >= lo) & (y <= hi))[day]) - 0.9) < 0.05
-        crps[n] = quantile_crps(y[day], q[day])
+        crps[n] = quantile_crps(y[day], q[day]).mean()
     assert crps["dressed_cliper"] < crps["ch_peen"]
 
 
@@ -67,7 +66,7 @@ def test_quantile_crps_matches_the_gaussian_closed_form():
     rng = np.random.default_rng(1)
     y = rng.normal(size=2000)
     q = np.tile([NormalDist().inv_cdf(p) for p in LEVELS], (len(y), 1))
-    assert abs(quantile_crps(y, q) - gaussian_crps(y, np.zeros_like(y), np.ones_like(y))) < 0.005
+    assert abs(quantile_crps(y, q).mean() - gaussian_crps(y, np.zeros_like(y), np.ones_like(y)).mean()) < 0.005
 
 
 def test_no_constant_width_beats_the_one_used_as_reference():
@@ -77,25 +76,3 @@ def test_no_constant_width_beats_the_one_used_as_reference():
     best = sharpness(y, mu, np.full(5000, 80.0), np.ones(5000, bool))["interval_score_constant_width"]
     for w in np.linspace(50, 600, 50):
         assert interval_score(y, mu - w, mu + w, 0.1) >= best - 0.1
-
-
-def test_interpolated_gap_and_night_readings_are_flagged_and_nothing_else():
-    ghi, cs = world(days=10)
-    ghi = (ghi + np.random.default_rng(3).normal(0, 1, len(ghi)) * (cs > 0)).clip(lower=0)
-    assert not not_measured(ghi, cs).any()
-    ghi.iloc[400:700] = np.linspace(300, 500, 300)
-    flag = interpolated(ghi)
-    assert flag.iloc[401:699].all() and flag.sum() <= 300
-    ghi.iloc[144 * 7] = 90.0
-    assert not_measured(ghi, cs).iloc[144 * 7] and not interpolated(ghi).iloc[144 * 7]
-
-
-def test_drop_unmeasured_looks_at_target_origin_and_whole_history():
-    from solar_uq.data import drop_unmeasured
-    idx = pd.date_range("2023-01-01", periods=60, freq="10min", tz="UTC")
-    rows = range(3, 50)
-    man = pd.DataFrame({"t_label": [str(idx[i]) for i in rows], "t_target": [str(idx[i + 6]) for i in rows],
-                        "y": 1.0, "history_ts": [[str(t) for t in idx[i - 3:i + 1]] for i in rows]})
-    bad = pd.Series(False, idx); bad.iloc[20] = True
-    kept = {idx.get_loc(pd.Timestamp(t)) for t in drop_unmeasured(man, bad)["t_label"]}
-    assert set(rows) - kept == {14, 20, 21, 22, 23}

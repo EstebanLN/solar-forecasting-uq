@@ -1,9 +1,7 @@
 """SARIMA reference forecaster: hourly series, one fit on train, rolling-origin forecasts.
 
-Used by scripts/baselines/sarima.py (the benchmark run) and
-scripts/analysis/paired_comparison.py (the same-sample paired comparison).
+Used by scripts/baselines/sarima.py (the benchmark) and sarima_order_search.py.
 
-The order was selected on raw hourly GHI in notebooks/05b_sarima_order_selection.ipynb.
 Parameters are estimated ONCE on the training window and never re-estimated; the
 Kalman filter state is then advanced one hourly observation at a time, so the forecast
 issued at origin t sees observations up to and including t, never later.
@@ -15,8 +13,10 @@ import warnings
 
 import pandas as pd
 
-SARIMA_ORDER = (2, 1, 2)
-SARIMA_SEASONAL_ORDER = (1, 1, 1, 24)   # m = 24 hours (daily seasonality)
+# The orders scripts/baselines/sarima.py chooses from: of the 60 fitted by sarima_order_search.py, those whose
+# estimation converges at both sites, by the distance to the lowest AIC at the site where it is larger.
+CANDIDATES = [((3, 1, 1), (1, 1, 1, 24)), ((1, 1, 2), (1, 1, 1, 24)), ((2, 1, 1), (1, 1, 1, 24)),
+              ((3, 1, 1), (0, 1, 1, 24)), ((2, 1, 1), (0, 1, 1, 24)), ((1, 1, 1), (1, 1, 1, 24))]
 
 
 def hourly_on_the_hour(ghi: pd.Series) -> pd.Series:
@@ -32,15 +32,15 @@ def hourly_on_the_hour(ghi: pd.Series) -> pd.Series:
     return ghi.reindex(pd.date_range(ghi.index.min().ceil("1h"), ghi.index.max(), freq="1h"))
 
 
-def fit_train(ghi_train: pd.Series):
-    """Fit SARIMAX on the hourly GHI training series; its estimates stay fixed."""
+def fit_train(ghi_train: pd.Series, order: tuple, seasonal: tuple, params=None):
+    """SARIMAX on the hourly GHI training series, estimated by maximum likelihood unless ``params`` are given."""
     from statsmodels.tsa.statespace.sarimax import SARIMAX
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        model = SARIMAX(ghi_train, order=SARIMA_ORDER, seasonal_order=SARIMA_SEASONAL_ORDER,
+        model = SARIMAX(ghi_train, order=order, seasonal_order=seasonal,
                         enforce_stationarity=False, enforce_invertibility=False)
-        return model.fit(disp=False, maxiter=200)
+        return model.fit(disp=False, maxiter=200) if params is None else model.filter(params)
 
 
 def rolling_forecasts(result_train, ghi_hourly: pd.Series, origins: pd.DatetimeIndex,

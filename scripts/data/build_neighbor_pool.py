@@ -1,101 +1,95 @@
-"""Build a per-hour pool of neighbouring 16x16 satellite patches for the
-conv+graph hybrid architecture (research-seminar addition, 2026-09).
+"""Build the pool of neighbouring tiles that ConvGraph draws its graph nodes from.
 
-From the 256x256 MCMIPF source frame, cut all non-overlapping 16x16 tiles on a
-7x7 neighbourhood grid around the site (spacing = patch size, so tiles border
-but never overlap), excluding the central tile and any tile that falls out of
-bounds. The dataloader later selects K of these at random as GraphSAGE nodes.
+Cuts P x P tiles on a grid around each station, side by side and without overlap, from the regional
+archive. The central tile is left out: it is the patch the convolutional branch reads. The regional
+archive and the station windows were downloaded by different machines, so that tile is compared, pixel by
+pixel and in every image, with the patch store, and any difference stops the script.
 
-Output: data/neighbor_pool_v1/<site>/<YYYY>/<MM>/<YYYYMMDD>_<HH>_neighpool.npz
-        key "pool", shape (M, 6, 16, 16, 16)  == (tiles, slots, channels, H, W)
+Input:  data/goes16_region and data/goes16_index (scripts/data/download_goes.py --keep region)
+        data/patches_v2/<site>/P16 (which hours to cover)
+Output: data/neighbor_pool_v2/<site>/
+        pool.npy         int16 counts (hours, 6, tiles, 16, P, P), -1 = no data
+        calibration.npy  float32 (hours, 6, 2, 16): scale and offset of each band
+        tiles_valid.npy  bool (hours, 6, tiles): the tile has data in every pixel and band
+        pool.json        hours, and the (row, column) offset in pixels of each tile from the station
 
 Usage (from repo root):
-    .venv/bin/python scripts/data/build_neighbor_pool.py --site elpaso
-    .venv/bin/python scripts/data/build_neighbor_pool.py --site uniandes --limit 3   # smoke
+    .venv/bin/python scripts/data/build_neighbor_pool.py --workers 24
 """
 from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
+import h5py
 import numpy as np
-import pandas as pd
-from solar_uq import paths
+from solar_uq import goes, paths
+from solar_uq.clearsky import STATIONS
+from solar_uq.data import FrameStore
 
-META         = paths.SITE_CENTER_PIX
-MCMIPF_ROOT  = paths.GOES_MCMIPF
-PATCHES_ROOT = paths.PATCHES
-OUT_ROOT     = paths.NEIGHBOR_POOL
-
-GRID  = 256
 PATCH = 16
-HALF  = PATCH // 2
-RING  = 3          # 7x7 grid of tile centres (offsets -3..3 * PATCH), minus centre
 
 
-def neighbor_centers(center, grid=GRID, patch=PATCH, ring=RING):
-    r0, c0 = center
-    out = []
-    for dr in range(-ring, ring + 1):
-        for dc in range(-ring, ring + 1):
-            if dr == 0 and dc == 0:
-                continue                                  # exclude the central tile
-            r, c = r0 + dr * patch, c0 + dc * patch
-            if HALF <= r <= grid - HALF and HALF <= c <= grid - HALF:
-                out.append((r, c))                        # in-bounds only
-    return out
+def grid_offsets(ring: int) -> list[tuple[int, int]]:
+    """Tiles up to ``ring`` steps from the station; negative offsets are north and west."""
+    steps = range(-ring, ring + 1)
+    return [(r * PATCH, c * PATCH) for r in steps for c in steps if (r, c) != (0, 0)]
 
 
-def extract_tile(frame_chw: np.ndarray, center_rc) -> np.ndarray:
-    r0, c0 = center_rc
-    return frame_chw[:, r0 - HALF:r0 + HALF, c0 - HALF:c0 + HALF]   # (C, PATCH, PATCH)
+def read_day(site: str, tiles: list[tuple[int, int]], job: tuple[int, str]) -> tuple[np.ndarray, np.ndarray]:
+    """(144, tiles, 16, P, P) counts and (144, 2, 16) calibration of the i-th day of the store (YYYYMMDD)."""
+    i, day = job
+    rows, cols = goes.site_window(site, PATCH)
+    r0, c0 = min(t[0] for t in tiles), min(t[1] for t in tiles)
+    r1, c1 = max(t[0] for t in tiles) + PATCH, max(t[1] for t in tiles) + PATCH
+    if min(rows.start + r0, cols.start + c0) < 0 or rows.start + r1 > goes.SHAPE[0] or cols.start + c1 > goes.SHAPE[1]:
+        raise ValueError(f"the tiles around {site} leave the stored region")
+    with h5py.File(paths.GOES_REGION / day[:4] / f"{day}.h5", "r") as f:
+        box = f["cmi"][:, :, rows.start + r0:rows.start + r1, cols.start + c0:cols.start + c1]
+    out = np.stack([box[:, :, r - r0:r - r0 + PATCH, c - c0:c - c0 + PATCH] for r, c in tiles], axis=1)
+    index = np.load(paths.GOES_INDEX / day[:4] / f"{day}.npz")
+    store = FrameStore(paths.patch_dir(site, PATCH))
+    ok = store.valid[144 * i:144 * (i + 1)]
+    centre = goes.to_physical(box[ok, :, -r0:PATCH - r0, -c0:PATCH - c0], index["scale"][ok], index["offset"][ok])
+    if not np.array_equal(centre, store.array[24 * i:24 * (i + 1)].reshape(144, 16, PATCH, PATCH)[ok]):
+        raise ValueError(f"{site} {day}: the regional archive and the patch store hold different images")
+    return out, np.stack([index["scale"], index["offset"]], axis=1)
 
 
-def hour_src_path(t: pd.Timestamp) -> Path:
-    return MCMIPF_ROOT / t.strftime("%Y") / t.strftime("%m") / f"{t.strftime('%Y%m%d')}_{t.strftime('%H')}_MCMIPF.npz"
+def build(site: str, ring: int, workers: int) -> None:
+    hours = json.loads((paths.patch_dir(site, PATCH) / "frames_index.json").read_text())
+    days = [h[:8] for h in hours[::24]]
+    tiles = grid_offsets(ring)
+    root = paths.neighbor_pool_dir(site)
+    root.mkdir(parents=True, exist_ok=True)
+    meta = root / "pool.json"
+    meta.unlink(missing_ok=True)                          # written last: its presence means "complete"
+    pool = np.lib.format.open_memmap(root / "pool.npy", mode="w+", dtype=np.int16,
+                                     shape=(len(hours), 6, len(tiles), len(goes.BANDS), PATCH, PATCH))
+    calibration = np.zeros((len(hours), 6, 2, len(goes.BANDS)), np.float32)
+    valid = np.zeros(pool.shape[:3], bool)
+    with ProcessPoolExecutor(workers) as ex:
+        for i, (x, cal) in enumerate(ex.map(partial(read_day, site, tiles), enumerate(days))):
+            pool[24 * i:24 * (i + 1)] = x.reshape(24, 6, *x.shape[1:])
+            valid[24 * i:24 * (i + 1)] = (x != goes.FILL).all((2, 3, 4)).reshape(24, 6, -1)
+            calibration[24 * i:24 * (i + 1)] = cal.reshape(24, 6, *cal.shape[1:])
+    pool.flush()
+    np.save(root / "calibration.npy", calibration)
+    np.save(root / "tiles_valid.npy", valid)
+    meta.write_text(json.dumps({"hours": hours, "tiles": tiles}))
+    print(f"[{site}] {len(hours):,} hours, {len(tiles)} tiles -> {paths.rel(root)}", flush=True)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--site", required=True, choices=["elpaso", "uniandes"])
-    ap.add_argument("--limit", type=int, default=0, help="smoke test: only first N hours")
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--sites", nargs="+", default=list(STATIONS), choices=list(STATIONS))
+    ap.add_argument("--ring", type=int, default=3, help="grid of (2 * ring + 1)^2 tiles around the station")
+    ap.add_argument("--workers", type=int, default=16)
     args = ap.parse_args()
-
-    meta   = json.load(open(META))
-    center = (int(meta["sites"][args.site]["row"]), int(meta["sites"][args.site]["col"]))
-    centers = neighbor_centers(center)
-    print(f"[{args.site}] center={center} | pool tiles M={len(centers)}")
-
-    src_patches = sorted((PATCHES_ROOT / args.site / "P16").rglob("*_patch.npz"))
-    if args.limit:
-        src_patches = src_patches[:args.limit]
-
-    n_done = n_skip = n_miss = 0
-    for pth in src_patches:
-        stem = pth.stem.replace("_patch", "")                 # YYYYMMDD_HH
-        ymd, hh = stem.split("_")
-        t = pd.Timestamp(f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]} {hh}:00", tz="UTC")
-        out_dir = OUT_ROOT / args.site / t.strftime("%Y") / t.strftime("%m")
-        out_dir.mkdir(parents=True, exist_ok=True)
-        out = out_dir / f"{stem}_neighpool.npz"
-        if out.exists():
-            n_skip += 1
-            continue
-        src = hour_src_path(t)
-        if not src.exists():
-            n_miss += 1
-            continue
-        with np.load(src) as d:
-            arr = d["mcmipf"].astype(np.float32)              # (6, 16, 256, 256)
-        tiles = [np.stack([extract_tile(arr[s], rc) for s in range(arr.shape[0])], axis=0)
-                 for rc in centers]                            # each (6, 16, 16, 16)
-        pool = np.stack(tiles, axis=0).astype(np.float16)      # (M, 6, 16, 16, 16)
-        np.savez(out, pool=pool)
-        n_done += 1
-        if n_done % 500 == 0:
-            print(f"  {args.site}: {n_done} done...")
-    print(f"[{args.site}] done={n_done} skip={n_skip} miss={n_miss} | M={len(centers)}")
+    for site in args.sites:
+        build(site, args.ring, args.workers)
 
 
 if __name__ == "__main__":

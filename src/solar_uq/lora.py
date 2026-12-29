@@ -1,9 +1,9 @@
 """Low-rank adapters (LoRA, Hu et al. 2022) for SGLD on a frozen network.
 
-Advisor's proposal (2026-11-25): sample with SGLD only a set of LoRA adapters on the
-last layers of the tuned model and keep everything else frozen. The hope is that the
-chains then stay in one mode of the posterior, which the dense and pruned protocols
-did not manage.
+Only a set of LoRA adapters on the last layers of the tuned model is sampled and everything
+else stays frozen, so the chains explore a low-dimensional subspace around one mode of the
+posterior. It also makes them cheap: the input of the first adapted layer is computed once
+(``frozen_features``) and each step only runs the head.
 
 Each targeted ``nn.Linear`` becomes
 
@@ -64,15 +64,62 @@ def apply_lora(model: nn.Module, rank: int, n_last: int = 2, alpha: float | None
     return out
 
 
+class Head(nn.Module):
+    """What follows the frozen part of a network with adapters, from the first adapted layer to the output."""
+
+    def __init__(self, model: nn.Module):
+        super().__init__()
+        parents = {name.rpartition(".")[0] for name, m in model.named_modules() if isinstance(m, LoRALinear)}
+        parent = model.get_submodule(parents.pop()) if len(parents) == 1 else None
+        if not isinstance(parent, nn.Sequential):
+            raise ValueError("the adapted layers are not consecutive steps of one nn.Sequential")
+        steps = list(parent)
+        self.layers = nn.Sequential(*steps[next(i for i, m in enumerate(steps) if isinstance(m, LoRALinear)):])
+
+    def forward(self, h: torch.Tensor) -> torch.Tensor:
+        return self.layers(h).squeeze(-1)
+
+
+@torch.no_grad()
+def frozen_features(model: nn.Module, head: Head, batches, device: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """(what the first adapted layer receives, targets) for every sample of ``batches``, on the CPU.
+
+    With everything before the adapters frozen, dropout off and BatchNorm fixed, that input never changes,
+    so a chain can sample the head on it instead of running the whole network again at every step. The head
+    must repeat the output of the network on every batch: it stops otherwise.
+    """
+    model.eval()
+    seen = {}
+    hook = head.layers[0].register_forward_pre_hook(lambda _, args: seen.update(h=args[0]))
+    features, targets = [], []
+    try:
+        for *xs, y in batches:
+            out = model(*(x.to(device, non_blocking=True) for x in xs))
+            h = seen["h"].clone()
+            if not torch.allclose(head(h), out, atol=1e-4, rtol=1e-4):
+                raise RuntimeError("the head on its stored input does not repeat the network")
+            features.append(h.cpu())
+            targets.append(y)
+    finally:
+        hook.remove()
+    return torch.cat(features), torch.cat(targets)
+
+
+class Batches:
+    """Minibatches of tensors held in memory, in a new order every epoch if it has a generator."""
+
+    def __init__(self, x: torch.Tensor, y: torch.Tensor, batch_size: int, generator: torch.Generator | None = None):
+        self.x, self.y, self.batch_size, self.generator = x, y, batch_size, generator
+
+    def __len__(self) -> int:
+        return math.ceil(len(self.x) / self.batch_size)
+
+    def __iter__(self):
+        order = torch.arange(len(self.x)) if self.generator is None else torch.randperm(len(self.x), generator=self.generator)
+        for i in order.split(self.batch_size):
+            yield self.x[i.to(self.x.device)], self.y[i.to(self.y.device)]
+
+
 def lora_parameters(model: nn.Module) -> list[nn.Parameter]:
     return [p for n, p in model.named_parameters() if ".lora_A" in n or ".lora_B" in n
             or n.startswith(("lora_A", "lora_B"))]
-
-
-def freeze_norm_stats(model: nn.Module) -> None:
-    """Put BatchNorm layers in eval mode: with the base frozen, their running statistics
-    must not drift either. Call after every ``model.train()``. LayerNorm has no running
-    statistics and needs nothing; dropout stays as it is in the dense protocol."""
-    for m in model.modules():
-        if isinstance(m, nn.modules.batchnorm._BatchNorm):
-            m.eval()

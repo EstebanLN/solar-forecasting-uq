@@ -1,337 +1,168 @@
 #!/usr/bin/env python
-"""
-scripts/analysis/paper_figures.py — Generate publication-quality figures for the article.
+"""Figures of the forecasting article, from the saved forecasts and the station records.
 
-Figures produced:
-  fig1_skill_day.pdf/.png  — Grouped bar chart: skill_day by model / horizon / site
-  fig2_rmse_day.pdf/.png   — Grouped bar chart: RMSE_day by model / horizon / site
-  fig3_timeseries.pdf/.png — Test-set time series: GraphSAGE-LSTM vs observation
-                             (elpaso, 6h horizon, seed 42, 5-day window in Jan 2024)
+  fig1_skill_day        daytime skill of every network by site and horizon, with CLIPER as a line
+  fig2_rmse_day         the same for RMSE_day, with persistence and CLIPER as lines
+  fig3_timeseries       forecast, persistence and observation over the first complete week of the test split
+  fig4_diurnal_profile  mean and standard deviation of GHI by local hour, both sites
+  fig5_acf_csi          autocorrelation of the clear-sky index up to 6 h
+  fig6_delta_hist       distribution of the 1-hour daytime changes of GHI
 
-Usage (from project root):
-    .venv/bin/python scripts/analysis/paper_figures.py
-    .venv/bin/python scripts/analysis/paper_figures.py --no-timeseries   # skip slow inference
+    python scripts/analysis/paper_figures.py [--only fig4 fig5]
+
+Figures 1 and 2 read results/summary.csv (results_table.py) and 3 the forecasts under runs/; 4 to 6 the ground
+records. The satellite images have their own script, satellite_figures.py. GHI that was not measured is left out. Output: results/figures/<name>.pdf and .png.
 """
 from __future__ import annotations
 
 import argparse
-import json
 
-import numpy as np
-import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
-import matplotlib.ticker as mticker
-from matplotlib.patches import Patch
+import numpy as np
+import pandas as pd
+
 from solar_uq import paths, plot_style
+from solar_uq.baselines.reference import CLEAR_MIN, K_MAX
+from solar_uq.ground import ground_record
+from solar_uq.plot_style import MODEL, SITE, SITE_LABEL, style_axes
+from solar_uq.run_select import HOURS, model_forecasts, reference_forecasts
+from solar_uq.zoo import ARCHS
 
-FIGURES_DIR = paths.FIGURES
-FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-
-# The paper's deep-learning bars are the Optuna-tuned models of the v2 study at
-# both sites (v1 is kept only as a record; it enters no figure). Every bar averages the seeds
-# results/summary.csv was built on ({1, 7, 42}, scripts/analysis/results_table.py).
-# The fixed-configuration baselines from scripts/training/ are excluded.
-PALETTE = plot_style.MODEL
-
-MODEL_ORDER = [
-    "Persistence",
-    "SARIMA",
-    "ResNet-LSTM",
-    "GraphSAGE-LSTM",
-    "FlatMLP",
-]
-
-HORIZON_LABELS = {1.0: "1 h", 3.0: "3 h", 6.0: "6 h"}
-SITE_LABELS    = {"elpaso": "El Paso (César)", "uniandes": "Uniandes (Bogotá)"}
-
-plot_style.apply()
+BARS = [a for a in ARCHS if a != "graphsage_fixed"]     # the ablation has its own table
+DAY = 20.0
 
 
-# ── Helpers ─────────────────────────────────────────────────────────────────
-
-def _load_summary() -> pd.DataFrame:
-    path = paths.RESULTS / "summary.csv"
-    df = pd.read_csv(path)
-    # ResNet and GraphSAGE come from the v2 study at both sites, matching Table
-    # tab:main (GraphSAGE with the tuned k-NN graph).
-    frames = [df[df["model"].isin(["Persistence", "SARIMA"])].copy()]
-    for base, disp in [("ResNet+LSTM", "ResNet-LSTM"),
-                       ("GraphSAGE+LSTM", "GraphSAGE-LSTM")]:
-        frames.append(df[df["model"] == f"{base} (Optuna v2)"].assign(model=disp))
-    # FlatMLP spatial-ablation baseline (both sites; no v1/v2 split).
-    frames.append(df[df["model"] == "MLP (Optuna)"].assign(model="FlatMLP"))
-    df = pd.concat(frames, ignore_index=True)
-    keep_models = [m for m in MODEL_ORDER if m in df["model"].unique()]
-    df = df[df["model"].isin(keep_models)].copy()
-    df["model_cat"] = pd.Categorical(df["model"], categories=keep_models, ordered=True)
-    df = df.sort_values(["model_cat", "site", "horizon_hours"])
-    return df
-
-
-def _bar_positions(n_horizons: int, n_models: int, group_gap: float = 0.35) -> np.ndarray:
-    """Return (n_horizons, n_models) x-positions for grouped bars."""
-    bar_w = (1.0 - group_gap) / n_models
-    offsets = np.arange(n_models) * bar_w - (n_models - 1) * bar_w / 2
-    centers = np.arange(n_horizons, dtype=float)
-    return centers[:, None] + offsets[None, :]   # shape (n_horizons, n_models)
-
-
-# ── Figure 1: Skill_day ──────────────────────────────────────────────────────
-
-def fig_skill_day(df: pd.DataFrame) -> None:
-    sites      = ["elpaso", "uniandes"]
-    horizons   = [1.0, 3.0, 6.0]
-    models     = [m for m in MODEL_ORDER if m in df["model"].unique()]
-
-    fig, axes = plt.subplots(1, len(sites), figsize=(plot_style.FULL_WIDTH_IN, 3.0), sharey=False, squeeze=False)
-    axes = axes.flatten()
-    fig.subplots_adjust(wspace=0.35)
-
-    bar_w = (1.0 - 0.30) / len(models)
-    positions = _bar_positions(len(horizons), len(models), group_gap=0.30)
-
-    for ax, site in zip(axes, sites):
-        sub = df[df["site"] == site]
-        for mi, model in enumerate(models):
-            msub = sub[sub["model"] == model].set_index("horizon_hours")
-            vals = [msub.loc[h, "skill_day_mean"] if h in msub.index else np.nan for h in horizons]
-            errs = [msub.loc[h, "skill_day_std"]  if h in msub.index else np.nan for h in horizons]
-            xs   = positions[:, mi]
-            color = PALETTE[model]
-            # SARIMA is evaluated on a coarser on-the-hour subset of the test
-            # set with its own recomputed persistence reference (Methodology,
-            # SARIMA paragraph) and is hatched to flag it is not directly
-            # comparable to the other bars' skill_day values.
-            hatch = "///" if model == "SARIMA" else None
-            ax.bar(xs, vals, width=bar_w * 0.9, color=color, alpha=0.88, zorder=3,
-                   hatch=hatch, edgecolor="white" if hatch else None, linewidth=0.4 if hatch else 0,
-                   label=model if site == sites[0] else None)
-            for x, v, e in zip(xs, vals, errs):
-                if not np.isnan(v) and not np.isnan(e) and e > 0:
-                    ax.errorbar(x, v, yerr=e, fmt="none", color="black",
-                                capsize=2, linewidth=0.8, zorder=4)
-
-        ax.axhline(0, color="black", linewidth=0.7, linestyle="--", zorder=2)
-        ax.set_title(SITE_LABELS[site], fontweight="bold")
-        ax.set_xticks(np.arange(len(horizons)))
-        ax.set_xticklabels([HORIZON_LABELS[h] for h in horizons])
+def bars(value: str, label: str, lines: dict[str, str]):
+    table = pd.read_csv((paths.RUNS / "results" if paths.REHEARSAL else paths.RESULTS) / "summary.csv").query("sample == 'all'").set_index(["site", "model", "hours_ahead"])
+    fig, axes = plt.subplots(1, 2, figsize=(plot_style.FULL_WIDTH_IN, 3.0), sharey=True)
+    archs = [a for a in BARS if a in table.index.get_level_values("model")]
+    width = 0.8 / len(archs)
+    for ax, site in zip(axes, SITE_LABEL):
+        for i, arch in enumerate(archs):
+            part = table.loc[site, arch].reindex(HOURS)
+            ax.bar(np.arange(3) + (i - (len(archs) - 1) / 2) * width, part[f"{value}_mean"], width * 0.92, yerr=part[f"{value}_std"],
+                   color=MODEL[ARCHS[arch]], edgecolor=plot_style.INK, lw=0.3, error_kw=dict(lw=0.8, capsize=1.5), label=ARCHS[arch])
+        for name, style in lines.items():
+            for j, h in enumerate(HOURS):
+                v = table.loc[(site, name, h), f"{value}_mean"]
+                ax.plot([j - 0.45, j + 0.45], [v, v], color=plot_style.INK, lw=1, ls=style,
+                        label={"cliper": "CLIPER", "persistence": "Persistence"}[name] if j == 0 else None)
+        ax.set_title(SITE_LABEL[site])
+        ax.set_xticks(range(3), [f"{h} h" for h in HOURS])
         ax.set_xlabel("Forecast horizon")
-        ax.set_ylabel(r"Skill$_\mathrm{day}$")
-        ax.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.2f"))
-        ax.grid(axis="y", linestyle=":", linewidth=0.5, alpha=0.7, zorder=0)
-        ax.set_axisbelow(True)
-
-    # Legend below both panels
-    handles = [Patch(facecolor=PALETTE[m], alpha=0.88, label=m) for m in models]
-    fig.legend(handles=handles, loc="lower center", ncol=3,
-               bbox_to_anchor=(0.5, -0.18), frameon=True, edgecolor="gray")
-
-    for ext in ("pdf", "png"):
-        fig.savefig(FIGURES_DIR / f"fig1_skill_day.{ext}")
-    plt.close(fig)
-    print(f"[fig1] saved → {FIGURES_DIR}/fig1_skill_day.{{pdf,png}}")
+        style_axes(ax)
+        ax.grid(axis="x", visible=False)
+    axes[0].set_ylabel(label)
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, -0.02))
+    return fig
 
 
-# ── Figure 2: RMSE_day ───────────────────────────────────────────────────────
-
-def fig_rmse_day(df: pd.DataFrame) -> None:
-    sites    = ["elpaso", "uniandes"]
-    horizons = [1.0, 3.0, 6.0]
-    models   = [m for m in MODEL_ORDER if m in df["model"].unique()]
-
-    fig, axes = plt.subplots(1, len(sites), figsize=(plot_style.FULL_WIDTH_IN, 3.0), sharey=False, squeeze=False)
-    axes = axes.flatten()
-    fig.subplots_adjust(wspace=0.35)
-
-    bar_w     = (1.0 - 0.30) / len(models)
-    positions = _bar_positions(len(horizons), len(models), group_gap=0.30)
-
-    for ax, site in zip(axes, sites):
-        sub = df[df["site"] == site]
-        for mi, model in enumerate(models):
-            msub = sub[sub["model"] == model].set_index("horizon_hours")
-            vals = [msub.loc[h, "rmse_day_mean"] if h in msub.index else np.nan for h in horizons]
-            errs = [msub.loc[h, "rmse_day_std"]  if h in msub.index else np.nan for h in horizons]
-            xs   = positions[:, mi]
-            color = PALETTE[model]
-            hatch = "///" if model == "SARIMA" else None
-            ax.bar(xs, vals, width=bar_w * 0.9, color=color, alpha=0.88, zorder=3,
-                   hatch=hatch, edgecolor="white" if hatch else None, linewidth=0.4 if hatch else 0,
-                   label=model if site == sites[0] else None)
-            for x, v, e in zip(xs, vals, errs):
-                if not np.isnan(v) and not np.isnan(e) and e > 0:
-                    ax.errorbar(x, v, yerr=e, fmt="none", color="black",
-                                capsize=2, linewidth=0.8, zorder=4)
-
-        # Persistence reference line (RMSE_day of persistence at each horizon)
-        pers_sub = sub[sub["model"] == "Persistence"].set_index("horizon_hours")
-        if not pers_sub.empty:
-            pers_vals = [pers_sub.loc[h, "rmse_day_mean"] if h in pers_sub.index else np.nan
-                         for h in horizons]
-            for xi, pv in zip(np.arange(len(horizons)), pers_vals):
-                if not np.isnan(pv):
-                    ax.plot([xi - 0.4, xi + 0.4], [pv, pv],
-                            color=PALETTE["Persistence"], linewidth=1.2,
-                            linestyle="--", zorder=5)
-
-        ax.set_title(SITE_LABELS[site], fontweight="bold")
-        ax.set_xticks(np.arange(len(horizons)))
-        ax.set_xticklabels([HORIZON_LABELS[h] for h in horizons])
-        ax.set_xlabel("Forecast horizon")
-        ax.set_ylabel(r"RMSE$_\mathrm{day}$ (W/m²)")
-        ax.yaxis.set_major_formatter(mticker.FormatStrFormatter("%d"))
-        ax.grid(axis="y", linestyle=":", linewidth=0.5, alpha=0.7, zorder=0)
-        ax.set_axisbelow(True)
-
-    handles = [Patch(facecolor=PALETTE[m], alpha=0.88, label=m) for m in models]
-    fig.legend(handles=handles, loc="lower center", ncol=3,
-               bbox_to_anchor=(0.5, -0.18), frameon=True, edgecolor="gray")
-
-    for ext in ("pdf", "png"):
-        fig.savefig(FIGURES_DIR / f"fig2_rmse_day.{ext}")
-    plt.close(fig)
-    print(f"[fig2] saved → {FIGURES_DIR}/fig2_rmse_day.{{pdf,png}}")
+def fig1_skill_day(_):
+    return bars("skill_day", r"Skill$_\mathrm{day}$", {"cliper": "--"})
 
 
-# ── Figure 3: Time-series prediction ────────────────────────────────────────
-
-def fig_timeseries() -> None:
-    import torch
-    from solar_uq.data import (
-        GraphSeqDataset, TargetNormalizer, make_loader,
-    )
-    from solar_uq.models.graphsage_lstm import (
-        GraphSAGE_LSTM, build_edge_index_8n, build_weighted_knn_edge_index,
-    )
-    from solar_uq.train import collect_predictions
-
-    # Best run: GraphSAGE-LSTM, El Paso, H=36 (6h), seed=42 on the CORRECTED
-    # ground truth (v2 Optuna study, tuned distance-weighted k-NN graph). This
-    # supersedes the pre-fix v1 fixed-graph run used before the timestamp-bug
-    # correction (see results.tex note); skill_day = 0.609.
-    RUN_DIR = paths.RUNS / "graphsage_lstm_optuna_v2" / \
-              "elpaso_H36_L24_P16_seed42_20260807_160708"
-    assert RUN_DIR.exists(), f"Run dir not found: {RUN_DIR}"
-
-    DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"[fig3] Loading model from {RUN_DIR.name}  device={DEVICE}")
-
-    ckpt    = torch.load(RUN_DIR / "best_model.pt", map_location="cpu", weights_only=False)
-    summary = json.loads((RUN_DIR / "summary.json").read_text())
-
-    meta       = ckpt["meta"]
-    patch      = int(meta["patch"])
-    normalizer = TargetNormalizer(mean=meta["y_mean_train"], std=meta["y_std_train"])
-
-    hp = meta.get("arch_hparams", summary["optuna"]["best_params"])
-    # v2 runs use the tuned distance-weighted k-NN graph; fall back to the fixed
-    # 8-neighbour graph only if no k_neighbors was tuned (v1 runs).
-    if "k_neighbors" in hp:
-        edge_index, edge_weight = build_weighted_knn_edge_index(patch, hp["k_neighbors"])
-    else:
-        edge_index, edge_weight = build_edge_index_8n(patch), None
-    model = GraphSAGE_LSTM(
-        in_dim=16,
-        hidden_g=hp.get("hidden_g",      96),
-        n_sage_layers=hp.get("n_sage_layers", 4),
-        hidden_t=hp.get("hidden_t",      128),
-        n_lstm_layers=hp.get("n_lstm_layers", 1),
-        dropout_head=hp.get("dropout_head",  0.0),
-        input_bn=hp.get("input_bn",      True),
-        concat_agg=hp.get("concat_agg",  True),
-        edge_index=edge_index,
-        edge_weight=edge_weight,
-    )
-    model.load_state_dict(ckpt["model_state"])
-    model = model.to(DEVICE)
-    model.eval()
-    print(f"[fig3] Model loaded — {sum(p.numel() for p in model.parameters())/1e6:.3f}M params")
-
-    SITE_DIR     = paths.manifest_dir("elpaso", 6)
-    PATCHES_ROOT = paths.patch_dir("elpaso", patch)
-
-    test_man = pd.read_parquet(SITE_DIR / "manifest_test.parquet")
-    test_ds  = GraphSeqDataset(test_man, PATCHES_ROOT, normalizer)
-    loader   = make_loader(test_ds, batch_size=64, shuffle=False, num_workers=0,
-                           device=DEVICE)
-
-    print("[fig3] Running inference on test set …")
-    y_true, y_pred = collect_predictions(model, loader, normalizer, DEVICE)
-    timestamps = pd.to_datetime(test_man["t_target"].values)
-    if timestamps.tz is None:
-        timestamps = timestamps.tz_localize("UTC")
-
-    # 5-day window: Jan 13–17 2024 (UTC, good clear-sky days in elpaso)
-    ts_local = timestamps.tz_convert("America/Bogota")
-    mask = (ts_local >= "2024-01-13") & (ts_local < "2024-01-18")
-    ts_w  = ts_local[mask]
-    yt_w  = y_true[mask]
-    yp_w  = y_pred[mask]
-
-    # Also load persistence (y at t, compare to y at t+H in manifest)
-    ground = pd.read_parquet(
-        paths.ground_parquet("elpaso")
-    )
-    # Persistence: GHI(t) for t_target — that is GHI(t_label)
-    gidx = pd.to_datetime(ground.index)
-    if gidx.tz is None:
-        gidx = gidx.tz_localize("UTC")
-    ground.index = gidx.tz_convert("America/Bogota")
-    test_labels  = pd.to_datetime(test_man["t_label"].values)
-    if test_labels.tz is None:
-        test_labels = test_labels.tz_localize("UTC")
-    test_labels  = test_labels.tz_convert("America/Bogota")
-    pers_vals    = ground["ghi"].reindex(test_labels).values
-    ypers_w      = pers_vals[mask]
-
-    fig, ax = plt.subplots(figsize=(plot_style.FULL_WIDTH_IN, 2.8))
-
-    ax.plot(ts_w, yt_w,   color=plot_style.INK, linewidth=1.0, label="Observed GHI", zorder=4)
-    ax.plot(ts_w, ypers_w, color=PALETTE["Persistence"], linewidth=0.9,
-            linestyle="--", alpha=0.75, label="Persistence (6 h)", zorder=3)
-    ax.plot(ts_w, yp_w,   color=PALETTE["GraphSAGE-LSTM"], linewidth=1.2,
-            label="GraphSAGE-LSTM (6 h)", zorder=5)
-
-    ax.set_xlabel("Date (America/Bogota)")
-    ax.set_ylabel("GHI (W/m²)")
-    ax.legend(loc="upper right", framealpha=0.9)
-    ax.set_ylim(bottom=0)
-    ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%b %d"))
-    ax.xaxis.set_major_locator(matplotlib.dates.DayLocator())
-    ax.grid(axis="both", linestyle=":", linewidth=0.5, alpha=0.6)
-    ax.set_axisbelow(True)
-
-    for ext in ("pdf", "png"):
-        fig.savefig(FIGURES_DIR / f"fig3_timeseries.{ext}")
-    plt.close(fig)
-    print(f"[fig3] saved → {FIGURES_DIR}/fig3_timeseries.{{pdf,png}}")
+def fig2_rmse_day(_):
+    return bars("rmse_day", r"RMSE$_\mathrm{day}$ (W/m$^2$)", {"cliper": "--", "persistence": ":"})
 
 
-# ── Entry point ──────────────────────────────────────────────────────────────
+def fig3_timeseries(a):
+    """The week is the first one of the test split with at least 95 % of its daytime samples (else the fullest): nobody chose it."""
+    ref = reference_forecasts(a.site, a.hours_ahead)
+    data = pd.DataFrame({"y": ref["y"], "persistence": ref["persistence"],
+                         "model": model_forecasts(a.arch, a.site, a.hours_ahead)[a.seed]})
+    data.index = (data.index + pd.Timedelta(hours=a.hours_ahead)).tz_convert("America/Bogota").tz_localize(None)
+    data = data.sort_index()
+    clear = ground_record(a.site)["clear_sky"].tz_convert("America/Bogota").tz_localize(None)
+    daylight = clear[clear > CLEAR_MIN].groupby(lambda t: t.normalize()).size()
+    seen = data[data.index.isin(clear.index[clear > CLEAR_MIN])].groupby(lambda t: t.normalize()).size()
+    share = (seen / daylight).reindex(pd.date_range(seen.index.min(), seen.index.max())).fillna(0).rolling(7)
+    complete = share.min() >= 0.95
+    end = complete.idxmax() if complete.any() else share.mean().idxmax()
+    data = data[end - pd.Timedelta(days=6):end + pd.Timedelta(days=1)].asfreq("10min")
+    fig, ax = plt.subplots(figsize=(plot_style.FULL_WIDTH_IN, 2.6))
+    ax.plot(data["y"], color=plot_style.INK, lw=1.0, label="Measured GHI")
+    ax.plot(data["persistence"], color=MODEL["Persistence"], lw=0.9, ls="--", label="Persistence")
+    ax.plot(data["model"], color=MODEL[ARCHS[a.arch]], lw=1.2, label=ARCHS[a.arch])
+    ax.set_ylim(0)
+    ax.set_ylabel(r"GHI (W/m$^2$)")
+    ax.xaxis.set_major_locator(mdates.DayLocator())
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%d %b %Y" if len(data) < 300 else "%d %b"))
+    style_axes(ax)
+    fig.legend(loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 0.02))
+    return fig
 
-def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Generate paper figures")
-    p.add_argument("--no-timeseries", action="store_true",
-                   help="Skip Fig 3 (model inference — slow without GPU)")
-    return p.parse_args()
+
+def measured(site: str) -> pd.DataFrame:
+    g = ground_record(site)
+    return pd.DataFrame({"ghi": g["ghi"].where(g["measured"]), "clear": g["clear_sky"]}).tz_convert("America/Bogota")
+
+
+def by_site(draw, xlabel: str, ylabel: str):
+    fig, ax = plt.subplots(figsize=(plot_style.FULL_WIDTH_IN, 3.0))
+    for site, label in SITE_LABEL.items():
+        draw(ax, measured(site), dict(color=SITE[site], lw=1.4, label=label))
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.legend(frameon=False)
+    style_axes(ax)
+    return fig, ax
+
+
+def fig4_diurnal_profile(_):
+    def draw(ax, g, style):
+        hour = g["ghi"].groupby(g.index.hour)
+        mean, std = hour.mean(), hour.std()
+        ax.plot(mean, **style)
+        ax.fill_between(mean.index, mean - std, mean + std, color=style["color"], alpha=0.18, lw=0)
+
+    fig, ax = by_site(draw, "Local hour", r"GHI (W/m$^2$)")
+    ax.set_xlim(0, 23)
+    ax.set_xticks(range(0, 24, 3))
+    return fig
+
+
+def fig5_acf_csi(_):
+    lags = np.arange(37)
+
+    def draw(ax, g, style):
+        k = (g["ghi"] / g["clear"].where(g["clear"] >= CLEAR_MIN)).clip(0.0, K_MAX)
+        ax.plot(lags / 6, [k.corr(k.shift(lag)) for lag in lags], **style)
+
+    fig, ax = by_site(draw, "Lag (h)", "Autocorrelation of the clear-sky index")
+    ax.set_xlim(0, 6)
+    return fig
+
+
+def fig6_delta_hist(_):
+    def draw(ax, g, style):
+        ghi = g["ghi"]
+        change = ghi.diff(6)[(ghi >= DAY) & (ghi.shift(6) >= DAY)].dropna()
+        ax.hist(change, bins=80, range=(-600, 600), histtype="step", density=True, **style)
+
+    return by_site(draw, r"Change of GHI in one hour (W/m$^2$)", "Density")[0]
+
+
+FIGURES = (fig1_skill_day, fig2_rmse_day, fig3_timeseries, fig4_diurnal_profile, fig5_acf_csi, fig6_delta_hist)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--only", nargs="+", default=[], help="fig1 ... fig6")
+    p.add_argument("--arch", default="fusion_resnet", choices=list(ARCHS), help="network of figure 3")
+    p.add_argument("--site", default="uniandes", choices=list(SITE_LABEL), help="site of figure 3")
+    p.add_argument("--hours_ahead", type=int, default=3, choices=HOURS, help="horizon of figure 3")
+    p.add_argument("--seed", type=int, default=42, help="seed of figure 3")
+    a = p.parse_args()
+    plot_style.apply()
+    for make in FIGURES:
+        name = make.__name__
+        if a.only and name.split("_")[0] not in a.only:
+            continue
+        plot_style.save(make(a), name)
 
 
 if __name__ == "__main__":
-    args   = parse_args()
-    df     = _load_summary()
-
-    print("Generating Fig 1: Skill_day …")
-    fig_skill_day(df)
-
-    print("Generating Fig 2: RMSE_day …")
-    fig_rmse_day(df)
-
-    if not args.no_timeseries:
-        print("Generating Fig 3: Time series (loads model + runs inference) …")
-        fig_timeseries()
-    else:
-        print("[fig3] Skipped (--no-timeseries)")
-
-    print("\nDone. Figures saved to:", FIGURES_DIR)
+    main()

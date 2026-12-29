@@ -1,14 +1,10 @@
-"""solar_uq.loaders — dataset classes for fusion (satellite + surface tabular) models."""
+"""Datasets of the models that read the station's surface measurements."""
 from .fusion_dataset import (
-    DEFAULT_FEATURE_COLS,
+    FEATURES,
     FusionGraphSeqDataset,
     FusionPatchSeqDataset,
-    n_tab_features,
+    SurfaceSeqDataset,
+    compute_tab_stats,
 )
 
-__all__ = [
-    "DEFAULT_FEATURE_COLS",
-    "FusionPatchSeqDataset",
-    "FusionGraphSeqDataset",
-    "n_tab_features",
-]
+__all__ = ["FEATURES", "FusionGraphSeqDataset", "FusionPatchSeqDataset", "SurfaceSeqDataset", "compute_tab_stats"]

@@ -10,21 +10,33 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 DATA = PROJECT_ROOT / "data"
 RAW_GROUND = DATA / "raw" / "ground"
-GOES_MCMIPF = DATA / "goes16_mcmipf"
+GOES_REGION = DATA / "goes16_region"      # NOAA's own chunks around both stations, one HDF5 per day
+GOES_SITES = DATA / "goes16_sites"        # windows centred on each station, one npz per day
+GOES_INDEX = DATA / "goes16_index"        # source files, times, calibration and checksums, one npz per day
+GOES_CHECK = GOES_INDEX / "check.json"     # verdict of scripts/data/check_goes.py
 GROUND_ALIGNED = DATA / "ground_aligned"
-SITE_CENTER_PIX = DATA / "metadata" / "site_center_pix_256.json"
-MANIFESTS = DATA / "datasets" / "manifest_v1"
-PATCHES = DATA / "patches_v1"
-NEIGHBOR_POOL = DATA / "neighbor_pool_v1"
+# Version 3 of the manifests and version 2 of the satellite stores start from images that contain the
+# stations. Everything built before 2026-12-28 did not (solar_uq.known_defects, SAT_PLACE).
+MANIFESTS = DATA / "datasets" / "manifest_v3"
+PATCHES = DATA / "patches_v2"
+NEIGHBOR_POOL = DATA / "neighbor_pool_v2"
 
-RUNS = PROJECT_ROOT / "runs"
-OPTUNA_STORAGE = RUNS / "optuna_storage"
+# A rehearsal (SOLAR_UQ_REHEARSAL=1, scripts/run_grid.py --rehearse) runs any script on a few samples
+# and in its own tree, so what it writes can never be taken for a result.
+REHEARSAL = os.environ.get("SOLAR_UQ_REHEARSAL") == "1"
+RUNS = PROJECT_ROOT / "runs" / ("_rehearsal" if REHEARSAL else "")
 RESULTS = PROJECT_ROOT / "results"
 FIGURES = RESULTS / "figures"
 
 
 def manifest_dir(site: str, hours: int) -> Path:
     return MANIFESTS / site / f"h{hours}"
+
+
+def rehearsal_draw(split: str, manifest):
+    """The few samples of a manifest a rehearsal keeps: the same ones for every network and reference."""
+    n = 3000 if split == "train" else 1000
+    return manifest.sample(min(len(manifest), n), random_state=0).reset_index(drop=True)
 
 
 def patch_dir(site: str, patch: int = 16) -> Path:

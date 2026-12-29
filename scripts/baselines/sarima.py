@@ -1,300 +1,104 @@
 #!/usr/bin/env python
-"""
-scripts/baselines/sarima.py — SARIMA statistical benchmark for GHI forecasting.
+"""SARIMA benchmark on hourly GHI, evaluated by rolling origin.
 
-Methodology (rolling-origin evaluation):
-  1. Load the same ground-truth GHI tabular data (`ground_10min_utc_{site}.parquet`)
-     used to train and evaluate every other model, and resample it to hourly
-     resolution (m=24 seasonal period is tractable; m=144 at native 10-min
-     resolution is not). Missing hours are kept as NaN — the state-space
-     Kalman filter handles them natively as missing observations.
-  2. Fit SARIMAX(2,1,2)(1,1,1)[24] ONCE on the hourly-sampled (instantaneous) GHI training series —
-     no clear-sky normalisation or derived index. The model target is the same
-     physical quantity (GHI, W/m²) that the persistence baseline and the
-     deep-learning models predict.
-  3. Rolling-origin forecasts: with parameters FIXED at their training-set
-     estimates, the Kalman filter state is advanced observation-by-observation
-     through the validation and test periods (statsmodels `.extend()`, no
-     re-estimation). At every on-the-hour test forecast origin t_label, a
-     genuine h-step-ahead forecast of t_label + h is issued from the filtered
-     state that includes all observations up to and including t_label. This
-     mirrors what persistence and the deep-learning models are allowed to see:
-     the past up to the forecast origin, never the future.
-  4. Forecasts are clipped at zero and evaluated with the same metrics on the
-     on-the-hour subset of the test manifest (rmse_day, mae_day, skill vs.
-     persistence — persistence recomputed on the identical evaluated subset,
-     so the skill score is internally consistent).
+    python scripts/baselines/sarima.py --site elpaso
 
-Note on temporal resolution:
-  The manifests are at 10-min resolution but SARIMA operates hourly (m=24 is
-  standard in solar forecasting literature; m=144 is intractable on 2+ years
-  of data). Only test rows where t_label falls on an exact hour are evaluated,
-  and the persistence reference is recomputed on that same on-the-hour subset
-  so RMSE/skill are computed on a like-for-like basis (these numbers are NOT
-  directly comparable to the full-resolution persistence/DL metrics reported
-  elsewhere, which are computed over the full 10-min test manifest). SARIMA is
-  fit on the 10-min GHI sampled at each full hour, the same instantaneous
-  quantity as the manifest target y. Until 2026-11-30 it used hourly MEANS
-  labelled at the start of the hour, which leaked up to 50 min of the future
-  into every forecast origin (runs kept in runs/sarima/_superseded_leaky_hourly_mean/).
+The candidate orders (solar_uq.baselines.sarima.CANDIDATES) are fitted by maximum likelihood on the GHI of
+the training period sampled at each full hour; a daily season of 144 steps at the native 10-minute
+resolution cannot be estimated. With its parameters fixed, the Kalman filter then advances one hourly
+observation at a time, and at every on-the-hour origin of the manifests it issues the forecasts of the three
+horizons from what it has seen up to and including that origin. GHI that was not measured is a missing
+observation. Forecasts are clipped at zero.
 
-Order selection:
-  SARIMA_ORDER / SARIMA_SEASONAL_ORDER below were re-selected for the raw
-  hourly GHI series via `notebooks/05b_sarima_order_selection.ipynb` (the
-  clear-sky-index orders from the earlier version of this script do not
-  necessarily transfer to raw GHI, which has very different stationarity
-  and scale properties). Re-run that notebook if the data or sites change.
-  The rolling-origin evaluation below changes only HOW forecasts are issued,
-  not the model or its order — the selection remains valid.
+As for the networks, the order is the one with the lowest validation RMSE_day, here averaged over the three
+horizons because one model forecasts them all. Only that one forecasts the test period.
 
-Dependencies (must be installed in .venv):
-    pip install statsmodels
+SARIMA therefore covers only the on-the-hour origins; scripts/analysis/results_table.py compares it with
+every other model on exactly those samples.
 
-Usage (from project root):
-    python scripts/baselines/sarima.py --site uniandes --hours_ahead 6
-    python scripts/baselines/sarima.py --site elpaso   --hours_ahead 1
-    python scripts/baselines/sarima.py --site uniandes --hours_ahead 1 3 6
+Output: runs/sarima/<site>/ with summary.json and forecasts.parquet (index: origin in UTC; columns "1",
+"3", "6": the forecast that many hours ahead, W/m2).
 """
 from __future__ import annotations
 
 import argparse
-import json
 import time
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
 import numpy as np
 import pandas as pd
 
-
 from solar_uq import paths
-from solar_uq.baselines.sarima import (
-    SARIMA_ORDER, SARIMA_SEASONAL_ORDER, fit_train, hourly_on_the_hour, rolling_forecasts,
-)
-from solar_uq.metrics import metrics_from_arrays, skill_score, eval_persistence
-from solar_uq.provenance import provenance
-
-RUNS_DIR    = paths.RUNS / "sarima"
-DATASET_DIR = paths.MANIFESTS
+from solar_uq.baselines.sarima import CANDIDATES, fit_train, hourly_on_the_hour, rolling_forecasts
+from solar_uq.ground import ground_record
+from solar_uq.metrics import metrics_from_arrays
+from solar_uq.provenance import provenance, save_json
+from solar_uq.run_select import HOURS, SITES
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
-
-def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="SARIMA GHI benchmark (rolling-origin)")
-    p.add_argument("--site",         required=True, choices=["uniandes", "elpaso"])
-    p.add_argument("--hours_ahead",  nargs="+", type=int, default=[1, 3, 6],
-                   choices=[1, 3, 6],
-                   help="Forecast horizon(s) in hours (space-separated, e.g. 1 3 6)")
-    p.add_argument("--day_threshold", type=float, default=20.0)
-    return p.parse_args()
+def targets(site: str, split: str) -> dict[int, pd.Series]:
+    """{hours: measured GHI at the horizon, indexed by origin} of a split."""
+    mans = {h: pd.read_parquet(paths.manifest_dir(site, h) / f"manifest_{split}.parquet", columns=["t_label", "y"]) for h in HOURS}
+    return {h: pd.Series(m["y"].to_numpy(float), pd.DatetimeIndex(pd.to_datetime(m["t_label"], utc=True))).sort_index()
+            for h, m in mans.items()}
 
 
-# ---------------------------------------------------------------------------
-# Evaluate one horizon
-# ---------------------------------------------------------------------------
-
-def evaluate_horizon(
-    site: str,
-    hours_ahead: int,
-    ground: pd.DataFrame,
-    fc_by_origin: dict[pd.Timestamp, pd.Series],
-    day_threshold: float,
-) -> dict:
-    """
-    Load test manifest for (site, hours_ahead), filter to hourly t_label rows,
-    look up the h-step-ahead SARIMA prediction issued at each origin, compute
-    metrics.
-    """
-    manifest_dir = DATASET_DIR / site / f"h{hours_ahead}"
-    test_man  = pd.read_parquet(manifest_dir / "manifest_test.parquet")
-    train_man = pd.read_parquet(manifest_dir / "manifest_train.parquet")
-    val_man   = pd.read_parquet(manifest_dir / "manifest_val.parquet")
-
-    with open(manifest_dir / "dataset_meta.json") as f:
-        meta = json.load(f)
-
-    # Filter test manifest to on-the-hour t_label rows
-    t_label = pd.to_datetime(test_man["t_label"], utc=True)
-    on_hour = t_label.dt.minute == 0
-    test_sub = test_man[on_hour.values].copy()
-    t_label_h  = pd.to_datetime(test_sub["t_label"],  utc=True)
-    t_target_h = pd.to_datetime(test_sub["t_target"], utc=True)
-    y_true = test_sub["y"].astype(float).to_numpy()
-
-    if len(test_sub) == 0:
-        raise ValueError(f"No on-the-hour test rows found for {site} h{hours_ahead}")
-
-    # h-step-ahead prediction: the forecast issued at origin t_label, evaluated
-    # at t_target = t_label + h. Same target variable (GHI, W/m²) and same `y`
-    # ground-truth column as every other model.
-    y_pred = np.full(len(test_sub), np.nan)
-    for i, (t_org, t_tgt) in enumerate(zip(t_label_h, t_target_h)):
-        fc = fc_by_origin.get(t_org)
-        if fc is not None and t_tgt in fc.index:
-            y_pred[i] = float(fc.loc[t_tgt])
-
-    valid = np.isfinite(y_pred)
-    y_true_v = y_true[valid]
-    y_pred_v = y_pred[valid]
-    n_missing = (~valid).sum()
-    if n_missing > 0:
-        print(f"  [warn] {n_missing} test targets without a rolling forecast")
-
-    test_metrics = metrics_from_arrays(y_true_v, y_pred_v, day_threshold)
-
-    # Persistence baseline recomputed on the SAME evaluated on-the-hour subset,
-    # so the skill score is internally consistent (see module docstring for
-    # why this differs from the full-resolution persistence reported for DL
-    # models).
-    pers = eval_persistence(test_sub[valid], ground, day_threshold)
-    test_metrics["skill_vs_persistence"]     = skill_score(test_metrics["rmse"],     pers["rmse"])
-    test_metrics["skill_day_vs_persistence"] = skill_score(test_metrics["rmse_day"], pers["rmse_day"])
-
-    # Val/train persistence for reference (full manifests — informational only)
-    pers_val   = eval_persistence(val_man,   ground, day_threshold)
-    pers_train = eval_persistence(train_man, ground, day_threshold)
-
-    print(
-        f"  h{hours_ahead}h | n={test_metrics['n']} (of {len(test_man)} total, "
-        f"{on_hour.sum()} on-hour) | "
-        f"RMSE={test_metrics['rmse']:.1f}  RMSE_day={test_metrics['rmse_day']:.1f}  "
-        f"skill_day={test_metrics['skill_day_vs_persistence']:.3f}"
-    )
-
-    return {
-        "hours_ahead":     hours_ahead,
-        "horizon_steps":   int(meta["horizon_steps"]),
-        "test_metrics":    test_metrics,
-        "persistence_train": pers_train,
-        "persistence_val":   pers_val,
-        "persistence_test":  pers,
-        "n_on_hour_evaluated": int(valid.sum()),
-        "n_total_test":        int(len(test_man)),
-        "n_on_hour_available": int(on_hour.sum()),
-    }
+def on_the_hour(y: dict[int, pd.Series]) -> pd.DatetimeIndex:
+    """The full-hour origins of a split, all horizons together."""
+    origins = pd.DatetimeIndex(np.unique(np.concatenate([s.index.to_numpy() for s in y.values()])), tz="UTC")
+    return origins[origins.minute == 0]
 
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
+def forecast_table(fit, ghi: pd.Series, origins: pd.DatetimeIndex) -> pd.DataFrame:
+    issued = rolling_forecasts(fit, ghi, origins, max(HOURS))
+    return pd.DataFrame({str(h): [float(f.loc[t + pd.Timedelta(hours=h)]) for t, f in issued.items()] for h in HOURS},
+                        index=pd.DatetimeIndex(list(issued), name="t"))
+
+
+def try_order(window: pd.Series, ghi: pd.Series, y_val: dict[int, pd.Series], candidate: tuple) -> dict:
+    """Fit one candidate on the training window and score it on the validation split."""
+    t0, (order, seasonal) = time.time(), candidate
+    fit = fit_train(window.copy(), order, seasonal)
+    table = forecast_table(fit, ghi, on_the_hour(y_val))
+    rmse = {}
+    for h, y in y_val.items():
+        y = y[y.index.minute == 0]
+        rmse[str(h)] = metrics_from_arrays(y.to_numpy(), table.loc[y.index, str(h)].to_numpy())["rmse_day"]
+    out = dict(order=order, seasonal_order=seasonal, converged=bool(fit.mle_retvals["converged"]), log_likelihood=float(fit.llf),
+               aic=float(fit.aic), val_rmse_day=rmse, val_rmse_day_mean=float(np.mean(list(rmse.values()))),
+               parameters=fit.params.to_dict())
+    print(f"SARIMA{order}{seasonal}: validation RMSE_day {out['val_rmse_day_mean']:.2f} "
+          f"({' / '.join(f'{v:.1f}' for v in rmse.values())}), converged {out['converged']}, {time.time() - t0:.0f} s", flush=True)
+    return out
+
 
 def main() -> None:
-    args = parse_args()
-    site = args.site
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--site", required=True, choices=SITES)
+    p.add_argument("--workers", type=int, default=3, help="candidates fitted at once")
+    a = p.parse_args()
 
-    print(f"SARIMA baseline (rolling-origin) | site={site} | horizons={args.hours_ahead}h")
+    ground = ground_record(a.site)
+    ghi = hourly_on_the_hour(ground["ghi"].where(ground["measured"]))
+    y_train, y_val, y_test = (targets(a.site, split) for split in ("train", "val", "test"))
+    window = ghi.loc[min(s.index[0] for s in y_train.values()).floor("1h"):max(s.index[-1] for s in y_train.values()).floor("1h")]
+    print(f"{a.site}: {len(window):,} hours of training ({int(window.isna().sum()):,} missing)", flush=True)
 
-    # ------------------------------------------------------------------
-    # Load ground data — same tabular GHI table used by every other model
-    # (10-min, UTC-indexed)
-    # ------------------------------------------------------------------
-    ground_path = paths.ground_parquet(site)
-    assert ground_path.exists(), f"Missing: {ground_path}"
-    ground = pd.read_parquet(ground_path)
-    assert "ghi" in ground.columns and str(ground.index.tz) == "UTC"
+    with ProcessPoolExecutor(a.workers) as ex:
+        tried = list(ex.map(partial(try_order, window, ghi, y_val), CANDIDATES))
+    best = min((c for c in tried if c["converged"]), key=lambda c: c["val_rmse_day_mean"])
+    print(f"chosen: SARIMA{best['order']}{best['seasonal_order']}", flush=True)
 
-    # ------------------------------------------------------------------
-    # Resample to hourly on a REGULAR index — fit directly on raw GHI (W/m²),
-    # no clear-sky normalisation. Missing hours stay NaN: the state-space
-    # Kalman filter treats NaN as a missing observation, which keeps the index
-    # regular so that .extend() advances exactly one hour per observation.
-    # ------------------------------------------------------------------
-    # The 10-min GHI AT each full hour: causal (the value at t is known at origin t)
-    # and the very quantity the manifests score. resample("1h").mean() labelled the
-    # mean of [t, t+50 min] as t, so the filter saw the future (found 2026-11-30).
-    ghi_hourly = hourly_on_the_hour(ground["ghi"])   # NaN where no data
-
-    # ------------------------------------------------------------------
-    # Training period (union of train splits across all horizons)
-    # ------------------------------------------------------------------
-    train_starts, train_ends = [], []
-    for h in args.hours_ahead:
-        man_dir = DATASET_DIR / site / f"h{h}"
-        train_man = pd.read_parquet(man_dir / "manifest_train.parquet")
-        t_labels = pd.to_datetime(train_man["t_label"], utc=True)
-        train_starts.append(t_labels.min())
-        train_ends.append(t_labels.max())
-
-    train_start = min(train_starts).floor("1h")
-    train_end   = max(train_ends).floor("1h")
-    print(f"Training window: {train_start.date()} → {train_end.date()}")
-
-    ghi_train = ghi_hourly.loc[train_start:train_end].copy()
-    print(f"Training GHI series: {len(ghi_train):,} hourly slots "
-          f"({ghi_train.isna().sum():,} missing, kept as NaN; "
-          f"mean={ghi_train.mean():.1f}, std={ghi_train.std():.1f} W/m²)")
-
-    # ------------------------------------------------------------------
-    # Fit once on train
-    # ------------------------------------------------------------------
-    print(f"Fitting SARIMAX{SARIMA_ORDER}x{SARIMA_SEASONAL_ORDER} on raw hourly GHI ...",
-          end=" ", flush=True)
-    t0 = time.time()
-    result_train = fit_train(ghi_train)
-    print(f"{time.time()-t0:.1f}s")
-
-    # ------------------------------------------------------------------
-    # Collect forecast origins: union of on-the-hour test t_labels over all
-    # requested horizons; forecast max(horizons) steps from each origin.
-    # ------------------------------------------------------------------
-    origin_set: set[pd.Timestamp] = set()
-    for h in args.hours_ahead:
-        man_dir = DATASET_DIR / site / f"h{h}"
-        test_man = pd.read_parquet(man_dir / "manifest_test.parquet")
-        t_labels = pd.to_datetime(test_man["t_label"], utc=True)
-        origin_set.update(t_labels[t_labels.dt.minute == 0])
-    origins = pd.DatetimeIndex(sorted(origin_set))
-    max_h = max(args.hours_ahead)
-    print(f"Forecast origins: {len(origins):,} on-the-hour test t_labels "
-          f"({origins.min()} → {origins.max()}), max horizon {max_h}h")
-
-    fc_by_origin = rolling_forecasts(result_train, ghi_hourly, origins, max_h)
-
-    # ------------------------------------------------------------------
-    # Evaluate each horizon
-    # ------------------------------------------------------------------
-    print("\n=== Test evaluation ===")
-    results_by_horizon = {}
-    for h in args.hours_ahead:
-        res = evaluate_horizon(
-            site=site,
-            hours_ahead=h,
-            ground=ground,
-            fc_by_origin=fc_by_origin,
-            day_threshold=args.day_threshold,
-        )
-        results_by_horizon[h] = res
-
-    # ------------------------------------------------------------------
-    # Save summary
-    # ------------------------------------------------------------------
-    RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    run_ts   = pd.Timestamp.now("UTC").strftime("%Y%m%d_%H%M%S")
-    run_name = f"{site}_SARIMA_{'_'.join(f'h{h}' for h in args.hours_ahead)}_{run_ts}"
-    run_dir  = RUNS_DIR / run_name
-    run_dir.mkdir(parents=True, exist_ok=True)
-
-    summary = {
-        "provenance": provenance(),
-        "run_name":   run_name,
-        "site":       site,
-        "arch":       "SARIMA",
-        "model": {
-            "order":          list(SARIMA_ORDER),
-            "seasonal_order": list(SARIMA_SEASONAL_ORDER),
-            "resolution":     "hourly",
-            "target":         "ghi_raw_wm2",
-            "evaluation":     "rolling_origin_fixed_params",
-            "n_origins":      len(fc_by_origin),
-        },
-        "results":  results_by_horizon,
-    }
-
-    with open(run_dir / "summary.json", "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2, default=str)
-
-    print(f"\nSaved to: {run_dir}")
+    fit = fit_train(window.copy(), best["order"], best["seasonal_order"], params=list(best["parameters"].values()))
+    table = forecast_table(fit, ghi, on_the_hour(y_test))
+    out = paths.RUNS / "sarima" / a.site
+    out.mkdir(parents=True, exist_ok=True)
+    table.to_parquet(out / "forecasts.parquet")
+    save_json(out / "summary.json", dict(
+        provenance=provenance(), method="sarima", site=a.site, **best, candidates=tried,
+        train=[str(window.index[0]), str(window.index[-1])], n_origins=len(table)))
+    print(f"{len(table):,} test origins, saved to {paths.rel(out)}")
 
 
 if __name__ == "__main__":

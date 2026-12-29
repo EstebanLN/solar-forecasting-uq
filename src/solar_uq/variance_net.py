@@ -52,8 +52,9 @@ def make_variance_model(model: nn.Module) -> nn.Module:
     same unmodified forward() naturally returns shape (B, 2) instead of
     (B,). No model class needs to change.
     """
-    container_name = "head" if hasattr(model, "head") else "net"
-    container = getattr(model, container_name)
+    core = getattr(model, "inner", model)                 # inside the input standardisation, if there is one
+    container_name = "head" if hasattr(core, "head") else "net"
+    container = getattr(core, container_name)
     last_linear = container[-1]
     if not isinstance(last_linear, nn.Linear) or last_linear.out_features != 1:
         raise ValueError(

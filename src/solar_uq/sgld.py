@@ -61,12 +61,16 @@ def likelihood_scale(n_train: int, sigma2: float = 1.0) -> float:
     return n_train / (2.0 * sigma2)
 
 
-def active_dropout(model: torch.nn.Module) -> float:
-    """Largest dropout rate in the model. The sampling loops run in train mode, so a rate above
-    0 stays active and the chain targets the dropout-averaged potential, with extra gradient noise."""
-    rates = [m.p for m in model.modules() if isinstance(m, torch.nn.Dropout)]
-    rates += [m.dropout for m in model.modules() if isinstance(m, torch.nn.LSTM)]
-    return max(rates, default=0.0)
+def sampling_mode(model: torch.nn.Module) -> None:
+    """Make the network the deterministic function of its weights whose posterior is sampled: dropout off,
+    and BatchNorm with the running statistics of the starting model instead of those of each minibatch.
+    The recurrent layers stay in training mode, which cuDNN needs to compute their gradients."""
+    model.train()
+    for m in model.modules():
+        if isinstance(m, (torch.nn.Dropout, torch.nn.modules.batchnorm._BatchNorm)):
+            m.eval()
+        elif isinstance(m, torch.nn.LSTM):
+            m.dropout = 0.0
 
 
 class SGLD(torch.optim.Optimizer):

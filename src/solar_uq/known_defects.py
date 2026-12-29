@@ -1,8 +1,8 @@
 """Runs produced by code that was later found to be wrong.
 
-They stay on disk as a record, so anything that reads ``runs/`` has to know which they are:
-``audit_runs.py`` lists them and ``results_table.py`` marks their rows with a dagger. When a
-bug that changed results is fixed, add one line here in the same commit.
+They stay on disk as a record, in ``runs/_data_v1/``, which nothing reads; ``audit_runs.py`` stops the
+results if one of them shows up among the current runs. When a bug that changed results is fixed, add
+one line here in the same commit.
 
 A run is matched by its family (path under ``runs/``), its site and the UTC date in its
 directory name: every run dated before ``fixed_on`` is affected.
@@ -33,6 +33,9 @@ DEFECTS = (
            "hourly means were labelled at the start of the hour, which leaked the future"),
     Defect("VNET_UNITS", r".*variance", None, 20261021,
            "the variance net was fitted to squared residuals in physical units"),
+    Defect("SAT_PLACE", r"(?!surface_only|sarima|ground_baselines)", None, 20261229,
+           "the satellite patches were cut about 550 km east of the stations; to run the code as it was "
+           "then, check out df75694"),
 )
 
 

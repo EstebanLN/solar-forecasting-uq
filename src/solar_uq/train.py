@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
-from .data import TargetNormalizer, make_loader
+from .data import TargetNormalizer
 from .metrics import metrics_from_arrays
 
 
@@ -34,89 +34,30 @@ def seed_everything(seed: int) -> None:
 # ---------------------------------------------------------------------------
 
 @torch.no_grad()
-def eval_model(
-    model: nn.Module,
-    loader: DataLoader,
-    normalizer: TargetNormalizer,
-    day_threshold: float = 20.0,
-    device: str = "cpu",
-    fusion: bool = False,
-) -> Dict[str, float]:
-    """Run inference, denormalize, and compute metrics in physical units (W/m²).
-
-    Both ResNetLSTM and GraphSAGE_LSTM expose the same ``model(x_seq)``
-    signature — GraphSAGE stores its edge_index as a registered buffer.
-
-    When ``fusion=True`` the loader is expected to yield 3-tuples
-    ``(sat_seq, tab_seq, y)`` and the model is called as
-    ``model(sat_seq, tab_seq)``.
-    """
+def collect_predictions(model: nn.Module, loader: DataLoader, normalizer: TargetNormalizer,
+                        device: str = "cpu") -> Tuple[np.ndarray, np.ndarray]:
+    """(y, yhat) in W/m2. A batch is the model's inputs, one or two tensors, followed by the target."""
     model.eval()
-    ys: list = []
-    yhats: list = []
-
-    for batch in loader:
-        if fusion:
-            x_seq, tab_seq, y = batch
-            x_seq   = x_seq.to(device, non_blocking=True)
-            tab_seq = tab_seq.to(device, non_blocking=True)
-            y       = y.to(device, non_blocking=True)
-            yhat    = model(x_seq, tab_seq)
-        else:
-            x_seq, y = batch
-            x_seq = x_seq.to(device, non_blocking=True)
-            y     = y.to(device, non_blocking=True)
-            yhat  = model(x_seq)
-        ys.append(y.detach().cpu().numpy())
-        yhats.append(yhat.detach().cpu().numpy())
-
-    y_arr    = np.concatenate(ys)
-    yhat_arr = np.concatenate(yhats)
-
-    y_phys    = normalizer.denormalize(y_arr)
-    yhat_phys = normalizer.denormalize(yhat_arr)
-
-    return metrics_from_arrays(y_phys, yhat_phys, day_threshold=day_threshold)
-
-
-@torch.no_grad()
-def collect_predictions(
-    model: nn.Module,
-    loader: DataLoader,
-    normalizer: TargetNormalizer,
-    device: str = "cpu",
-    fusion: bool = False,
-) -> Tuple[np.ndarray, np.ndarray]:
-    """Return (y_true, y_pred) arrays in physical units (W/m²).
-
-    Companion to eval_model — use this when you need the raw arrays
-    (e.g. for conformal calibration) rather than aggregated metrics.
-
-    When ``fusion=True`` the loader yields ``(sat_seq, tab_seq, y)`` 3-tuples.
-    """
-    model.eval()
-    ys: list = []
-    yhats: list = []
-    for batch in loader:
-        if fusion:
-            x_seq, tab_seq, y = batch
-            x_seq   = x_seq.to(device, non_blocking=True)
-            tab_seq = tab_seq.to(device, non_blocking=True)
-            yhat    = model(x_seq, tab_seq)
-        else:
-            x_seq, y = batch
-            x_seq = x_seq.to(device, non_blocking=True)
-            yhat  = model(x_seq)
+    ys, yhats = [], []
+    for *xs, y in loader:
+        yhats.append(model(*(x.to(device, non_blocking=True) for x in xs)).cpu().numpy())
         ys.append(y.numpy())
-        yhats.append(yhat.detach().cpu().numpy())
-    y_phys    = normalizer.denormalize(np.concatenate(ys))
-    yhat_phys = normalizer.denormalize(np.concatenate(yhats))
-    return y_phys, yhat_phys
+    return normalizer.denormalize(np.concatenate(ys)), normalizer.denormalize(np.concatenate(yhats))
+
+
+def eval_model(model: nn.Module, loader: DataLoader, normalizer: TargetNormalizer,
+               day_threshold: float = 20.0, device: str = "cpu") -> Dict[str, float]:
+    """Metrics in physical units (W/m2)."""
+    return metrics_from_arrays(*collect_predictions(model, loader, normalizer, device), day_threshold=day_threshold)
 
 
 # ---------------------------------------------------------------------------
 # Training loop
 # ---------------------------------------------------------------------------
+
+class Diverged(RuntimeError):
+    """No epoch gave finite validation forecasts."""
+
 
 def train_one_model(
     model: nn.Module,
@@ -134,7 +75,6 @@ def train_one_model(
     min_delta: float = 0.0,
     day_threshold: float = 20.0,
     device: str = "cpu",
-    fusion: bool = False,
     optuna_trial: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Train model with early stopping on val RMSE_day.
@@ -175,21 +115,14 @@ def train_one_model(
         model.train()
         tr_losses: list = []
 
-        for batch in train_loader:
-            if fusion:
-                x_seq, tab_seq, y = batch
-                x_seq   = x_seq.to(device, non_blocking=True)
-                tab_seq = tab_seq.to(device, non_blocking=True)
-                y       = y.to(device, non_blocking=True)
-            else:
-                x_seq, y = batch
-                x_seq = x_seq.to(device, non_blocking=True)
-                y     = y.to(device, non_blocking=True)
+        for *xs, y in train_loader:
+            xs = [x.to(device, non_blocking=True) for x in xs]
+            y = y.to(device, non_blocking=True)
 
             opt.zero_grad(set_to_none=True)
 
             with torch.amp.autocast("cuda", enabled=use_amp):
-                yhat = model(x_seq, tab_seq) if fusion else model(x_seq)
+                yhat = model(*xs)
                 loss = loss_fn(yhat, y)
                 if l1_reg > 0.0:
                     l1 = sum(p.abs().sum() for p in model.parameters())
@@ -206,7 +139,7 @@ def train_one_model(
 
             tr_losses.append(loss.item())
 
-        val_metrics  = eval_model(model, val_loader, normalizer, day_threshold, device, fusion=fusion)
+        val_metrics  = eval_model(model, val_loader, normalizer, day_threshold, device)
         val_rmse     = float(val_metrics["rmse"])
         val_rmse_day = float(val_metrics["rmse_day"])
 
@@ -258,10 +191,11 @@ def train_one_model(
 
     total_train_seconds = float(time.time() - t_train0)
 
-    assert best_state is not None, "Training finished with no improvement recorded."
+    if best_state is None:
+        raise Diverged("no epoch gave finite validation forecasts")
     model.load_state_dict(best_state)
 
-    final_val = eval_model(model, val_loader, normalizer, day_threshold, device, fusion=fusion)
+    final_val = eval_model(model, val_loader, normalizer, day_threshold, device)
 
     return {
         "model": model,
@@ -271,34 +205,3 @@ def train_one_model(
         "train_log": train_log,
         "train_seconds_total": total_train_seconds,
     }
-
-
-def fit_surface_only(model, train_ds, val_ds, normalizer, params, seed, device,
-                     epochs=60, patience=8, num_workers=2, day_threshold=20.0) -> float:
-    """Training loop of the surface-only baseline: plain Adam, early stopping on val RMSE_day.
-
-    ``params`` holds lr, weight_decay and batch_size. The best weights are loaded back into
-    ``model``; returns their val RMSE_day (W/m²).
-    """
-    bs = params["batch_size"]
-    tl = make_loader(train_ds, bs, shuffle=True, num_workers=num_workers, seed=seed, device=device)
-    vl = make_loader(val_ds, bs, shuffle=False, num_workers=0, seed=seed, device=device)
-    opt = torch.optim.Adam(model.parameters(), lr=params["lr"], weight_decay=params["weight_decay"])
-    loss_fn, best, bad, best_state = nn.MSELoss(), float("inf"), 0, None
-    for _ in range(epochs):
-        model.train()
-        for x, y in tl:
-            opt.zero_grad(set_to_none=True)
-            loss_fn(model(x.to(device)), y.to(device)).backward()
-            opt.step()
-        v = eval_model(model, vl, normalizer, day_threshold, device)["rmse_day"]
-        if v < best:
-            best, bad = v, 0
-            best_state = {k: t.detach().clone() for k, t in model.state_dict().items()}
-        else:
-            bad += 1
-            if bad >= patience:
-                break
-    if best_state:
-        model.load_state_dict(best_state)
-    return best

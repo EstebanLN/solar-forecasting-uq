@@ -7,7 +7,7 @@ import numpy as np
 
 from solar_uq.metrics import metrics_from_arrays
 
-Z ={"80": 1.281552, "90": 1.644854, "95": 1.959964}
+Z = {"80": 1.281552, "90": 1.644854, "95": 1.959964}
 
 
 def coverage(y, mu, sigma, day_mask):
@@ -86,19 +86,19 @@ def sharpness(y, mu, sigma, day_mask, level="90"):
 
 
 def gaussian_crps(y, mu, sigma):
-    """Mean CRPS of N(mu, sigma^2) forecasts (Gneiting & Raftery 2007, closed form)."""
+    """CRPS of each forecast N(mu, sigma^2) (Gneiting & Raftery 2007, closed form)."""
     s = np.maximum(sigma, 1e-6)
     z = (y - mu) / s
     phi = np.exp(-0.5 * z ** 2) / math.sqrt(2 * math.pi)
     Phi = 0.5 * (1 + np.vectorize(math.erf)(z / math.sqrt(2)))
-    return float(np.mean(s * (z * (2 * Phi - 1) + 2 * phi - 1 / math.sqrt(math.pi))))
+    return s * (z * (2 * Phi - 1) + 2 * phi - 1 / math.sqrt(math.pi))
 
 
 def quantile_crps(y, q):
-    """Mean CRPS of forecasts given as m equally weighted, increasing quantiles, q of shape (n, m)."""
+    """CRPS of each forecast given as m equally weighted, increasing quantiles, q of shape (n, m)."""
     m = q.shape[1]
     weight = 2 * np.arange(1, m + 1) - m - 1
-    return float(np.mean(np.abs(q - y[:, None]).mean(1) - (q * weight).sum(1) / m ** 2))
+    return np.abs(q - y[:, None]).mean(1) - (q * weight).sum(1) / m ** 2
 
 
 def band_scores(y, mu, sigma_epi, sigma_a, day, thr):
@@ -112,9 +112,99 @@ def band_scores(y, mu, sigma_epi, sigma_a, day, thr):
         "sigma_tot_day_mean": float(sigma_tot[day].mean()),
         "coverage_day_epistemic": coverage(y, mu, sigma_epi, day),
         "coverage_day_combined": coverage(y, mu, sigma_tot, day),
-        "crps_day_epistemic": gaussian_crps(y[day], mu[day], sigma_epi[day]),
-        "crps_day_combined": gaussian_crps(y[day], mu[day], sigma_tot[day]),
+        "crps_day_epistemic": float(gaussian_crps(y[day], mu[day], sigma_epi[day]).mean()),
+        "crps_day_combined": float(gaussian_crps(y[day], mu[day], sigma_tot[day]).mean()),
         "interval_score_skill_vs_constant": sharp["interval_score_skill_vs_constant"],
         "corr_sigma_vs_abs_error": sharp["corr_sigma_vs_abs_error"],
         "corr_fraction_of_ceiling": sharp["corr_fraction_of_ceiling"],
     }
+
+
+def ensemble_metrics(
+    y_true: np.ndarray,
+    ensemble_preds: np.ndarray,
+    day_threshold: float,
+) -> dict:
+    """Point metrics from ensemble mean + empirical uncertainty statistics.
+
+    The returned dict is intentionally compatible with the ``final_test`` block
+    expected by scripts/analysis/results_table.py (rmse, rmse_day, mae, mae_day, skill_*).
+    Additional keys (ensemble_std_*) carry UQ information.
+    """
+    mean_pred = ensemble_preds.mean(axis=0)   # (N,)
+    std_pred  = ensemble_preds.std(axis=0)    # (N,)
+
+    metrics = metrics_from_arrays(y_true, mean_pred, day_threshold=day_threshold)
+
+    day_mask = y_true >= day_threshold
+    metrics["ensemble_std_mean"]     = float(std_pred.mean())
+    metrics["ensemble_std_day_mean"] = (
+        float(std_pred[day_mask].mean()) if day_mask.any() else None
+    )
+    metrics["n_checkpoints"] = int(ensemble_preds.shape[0])
+
+    # Predictive-band coverage: the SGLD ensemble turns the point forecast
+    # into an interval  mean +/- z_{1-alpha/2} * sigma_epi.  We report the
+    # empirical coverage (fraction of targets inside the band) at nominal
+    # 80/90/95%, overall and daytime-only.  These fill the epistemic-UQ
+    # decomposition table (sigma_epi + coverage) in the paper.
+    for lvl, z in Z.items():
+        lo = mean_pred - z * std_pred
+        hi = mean_pred + z * std_pred
+        inside = (y_true >= lo) & (y_true <= hi)
+        metrics[f"coverage_{lvl}"] = float(inside.mean())
+        metrics[f"coverage_day_{lvl}"] = (
+            float(inside[day_mask].mean()) if day_mask.any() else None
+        )
+
+    # Empirical (non-parametric) percentile band from the ensemble members
+    # (advisor's construction): for each t, the median plus the
+    # [alpha/2, 1-alpha/2] percentiles across the T samples. Non-symmetric,
+    # no Gaussian assumption. Reported alongside the Gaussian band above.
+    metrics["ensemble_median_day_mean"] = (
+        float(np.median(ensemble_preds, axis=0)[day_mask].mean()) if day_mask.any() else None
+    )
+    PCT = {"80": (10.0, 90.0), "90": (5.0, 95.0), "95": (2.5, 97.5)}
+    for lvl, (p_lo, p_hi) in PCT.items():
+        lo = np.percentile(ensemble_preds, p_lo, axis=0)
+        hi = np.percentile(ensemble_preds, p_hi, axis=0)
+        inside = (y_true >= lo) & (y_true <= hi)
+        metrics[f"coverage_pct_{lvl}"] = float(inside.mean())
+        metrics[f"coverage_day_pct_{lvl}"] = (
+            float(inside[day_mask].mean()) if day_mask.any() else None
+        )
+        if lvl == "95" and day_mask.any():
+            metrics["band_pct95_width_day_mean"] = float((hi - lo)[day_mask].mean())
+
+    # Probabilistic scores for the Gaussian predictive N(mean, sigma_epi):
+    # negative log-likelihood and closed-form CRPS (Gneiting & Raftery,
+    # 2007).  Plus the central UQ diagnostic: if sigma_epi is informative,
+    # the daytime points the model is least sure about should carry the
+    # largest errors.  We bin daytime points by sigma quartile (ascending)
+    # and report the mean |error| per bin.  All reported daytime-only,
+    # where the band is non-degenerate.
+    if day_mask.any():
+        yv = y_true[day_mask]
+        mv = mean_pred[day_mask]
+        sv = np.maximum(std_pred[day_mask], 1e-6)
+        zt = (yv - mv) / sv
+
+        metrics["nll_day"] = float(
+            (0.5 * np.log(2.0 * math.pi * sv ** 2) + 0.5 * zt ** 2).mean()
+        )
+        metrics["crps_day"] = float(gaussian_crps(yv, mv, sv).mean())
+
+        abs_err = np.abs(yv - mv)
+        order = np.argsort(sv)
+        quart = np.array_split(order, 4)
+        metrics["err_by_sigma_quartile_day"] = [
+            float(abs_err[idx].mean()) for idx in quart
+        ]
+        metrics["sigma_by_quartile_day"] = [float(sv[idx].mean()) for idx in quart]
+    else:
+        metrics["nll_day"] = None
+        metrics["crps_day"] = None
+        metrics["err_by_sigma_quartile_day"] = None
+        metrics["sigma_by_quartile_day"] = None
+
+    return metrics

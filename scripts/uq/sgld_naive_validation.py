@@ -1,10 +1,7 @@
 """Naive SGLD validation on a tractable posterior (Bayesian linear regression).
 
-Daniel's request (reunión 2026-10-06): before running the full predictive SGLD
-chains, *prove the SGLD implementation is correct* on something naive. This is
-the gold-standard check: a problem whose posterior is known in closed form, so
-we can verify that the SAME optimizer used for the nets (``src.solar_uq.sgld.SGLD``)
-actually samples the correct distribution.
+Checks the optimizer the networks use (``solar_uq.sgld.SGLD``) on a problem whose posterior
+is known in closed form, before trusting any chain it runs on a network.
 
 Model (Bayesian linear regression, Gaussian likelihood + Gaussian prior):
     y_i = x_i . beta + eps,   eps ~ N(0, sigma^2)        (sigma known)

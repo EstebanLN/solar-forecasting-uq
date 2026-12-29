@@ -34,7 +34,7 @@ def test_forecast_at_origin_ignores_later_observations():
     h = hourly_on_the_hour(_ghi_10min())
     train = h.iloc[: 24 * 8]
     origins = h.index[24 * 9: 24 * 9 + 6]
-    res = fit_train(train.copy())
+    res = fit_train(train.copy(), (1, 1, 1), (0, 1, 1, 24))
     fc = rolling_forecasts(res, h, origins, max_h=3)
 
     tampered = h.copy()
@@ -44,3 +44,5 @@ def test_forecast_at_origin_ignores_later_observations():
         np.testing.assert_array_equal(fc[t].values, fc_t[t].values)
     assert not np.array_equal(fc[origins[3]].values, fc_t[origins[3]].values)
     assert all((s >= 0).all() for s in fc.values())        # clipped at zero
+    again = fit_train(train.copy(), (1, 1, 1), (0, 1, 1, 24), params=res.params)     # as for the test period
+    np.testing.assert_allclose(rolling_forecasts(again, h, origins, max_h=3)[origins[0]], fc[origins[0]])

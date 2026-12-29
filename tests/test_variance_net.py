@@ -15,7 +15,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from solar_uq.models.graphsage_lstm import GraphSAGE_LSTM, build_weighted_knn_edge_index
+from solar_uq.models.graphsage_lstm import GraphSAGE_LSTM, grid_adjacency
 from solar_uq.models.mlp import FlatMLP
 from solar_uq.models.resnet_lstm import ResNetLSTM
 from solar_uq.variance_net import (
@@ -42,10 +42,8 @@ def test_make_variance_model_resnet():
 def test_make_variance_model_graphsage():
     B, L, P, C = 2, 4, 8, 16
     N = P * P
-    edge_index, edge_weight = build_weighted_knn_edge_index(P, k=8)
     model = make_variance_model(GraphSAGE_LSTM(
-        in_dim=C, hidden_g=16, n_sage_layers=2, hidden_t=16, n_lstm_layers=1,
-        edge_index=edge_index, edge_weight=edge_weight,
+        grid_adjacency(P), in_dim=C, hidden_g=16, n_sage_layers=2, hidden_t=16, n_lstm_layers=1,
     ))
     x_seq = torch.randn(B, L, N, C)
     out = model(x_seq)

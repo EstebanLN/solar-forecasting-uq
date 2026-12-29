@@ -60,8 +60,8 @@ def ess_bulk(chains: np.ndarray) -> np.ndarray | float:
         W = x.var(axis=1, ddof=1).mean()
         B = N * chain_means.var(ddof=1) if M > 1 else 0.0
         var_plus = (N - 1) / N * W + (B / N if M > 1 else 0.0)
-        if not np.isfinite(var_plus) or var_plus <= 0:
-            ess[d] = float(M * N)
+        if not np.isfinite(var_plus) or var_plus <= 0:      # a chain that diverged, or one that never moved
+            ess[d] = np.nan
             continue
         acov = np.zeros(N)
         for mi in range(M):

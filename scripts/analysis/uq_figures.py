@@ -6,16 +6,14 @@
   fig_uq_sigma_error  daytime RMS error against the predicted sigma_tot, in deciles of sigma_tot;
                       a calibrated Gaussian band lies on the diagonal
 
-Inputs: runs/<arch>_combined_uq/<site>_H<H>_*_M3/per_sample.npz and, for MultiSWAG, the test_pred.npz of
-the members named in runs/<arch>_swag/multi_<site>_h<h>_M3_lr<selected>/summary.json. Palette and
-format: solar_uq.plot_style.
-
     python scripts/analysis/uq_figures.py --arch resnet
+
+Reads the test_pred.npz of the current runs of <arch>_combined_uq and of the MultiSWAG mixture.
+Output: results/figures/<name>_<arch>.pdf and .png.
 """
 from __future__ import annotations
 
 import argparse
-import json
 from statistics import NormalDist
 
 import matplotlib
@@ -23,38 +21,25 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from solar_uq import paths, plot_style
+from solar_uq import plot_style
 from solar_uq.plot_style import METHOD, style_axes
+from solar_uq.run_select import HOURS, derived_runs
+from solar_uq.zoo import ARCHS
 
 C_ENS, C_SWAG, C_REF = METHOD["Deep ensemble"], METHOD["MultiSWAG"], METHOD["Reference"]
 SITES = plot_style.SITE_LABEL
-HOURS = (1, 3, 6)
 LEVELS = np.linspace(0.05, 0.99, 48)
-
-plot_style.apply()
-
-
-def ensemble_band(arch, site, h):
-    f = next(iter(sorted((paths.RUNS / f"{arch}_combined_uq").glob(f"{site}_H{h * 6}_*_{arch}_v2_M3/per_sample.npz"))))
-    e = np.load(f)
-    return {k: e[k].astype(np.float64) for k in ("y", "mu", "sigma_a", "sigma_epi")} | {"day": e["day"].astype(bool)}
+DAY = 20.0
 
 
-def multiswag_band(arch, site, h, y):
-    root = paths.RUNS / f"{arch}_swag"
-    sel = root / f"selected_lr_h{h}.json"
-    if not sel.is_file():
+def daytime_band(family, site, h):
+    """Daytime samples of the current band of a cell, or None."""
+    runs = derived_runs(family, site, h)
+    if not runs:
         return None
-    lr = json.loads(sel.read_text())["selected"]
-    md = next(iter(root.glob(f"multi_{site}_h{h}_M3_lr{float(lr):g}")), None)
-    if md is None:
-        return None
-    P = [np.load(root / m / "test_pred.npz") for m in json.loads((md / "summary.json").read_text())["members"]]
-    if any(not np.allclose(p["y"], y, atol=1e-2) for p in P):
-        raise SystemExit(f"{md}: members and the ensemble do not hold the same test samples")
-    mus = np.stack([p["mu"] for p in P]).astype(np.float64)
-    sig = np.stack([p["sigma"] for p in P]).astype(np.float64)
-    return mus.mean(0), np.sqrt((sig ** 2).mean(0) + mus.var(0))
+    z = np.load(runs[-1]["run_dir"] / "test_pred.npz")
+    day = z["y"] >= DAY
+    return {k: z[k][day].astype(np.float64) for k in ("y", "mu", "sigma_epi", "sigma_a") if k in z}
 
 
 def coverage_curve(y, mu, sigma):
@@ -77,19 +62,17 @@ def fig_reliability(arch):
     fig, axes = grid()
     for i, site in enumerate(SITES):
         for j, h in enumerate(HOURS):
-            ax, b = axes[i, j], ensemble_band(arch, site, h)
-            d = b["day"]
-            y, mu, se, sa = b["y"][d], b["mu"][d], b["sigma_epi"][d], b["sigma_a"][d]
+            ax, b = axes[i, j], daytime_band(f"{arch}_combined_uq", site, h)
             ax.plot([0, 1], [0, 1], color=C_REF, lw=0.8, ls=":")
-            ax.plot(LEVELS, coverage_curve(y, mu, se), color=C_ENS, lw=1.2, ls="--",
-                    label="Ensemble, epistemic only")
-            ax.plot(LEVELS, coverage_curve(y, mu, np.sqrt(se ** 2 + sa ** 2)), color=C_ENS, lw=1.4,
-                    label="Ensemble, combined")
-            ms = multiswag_band(arch, site, h, b["y"])
-            if ms is not None:
-                mmu, msig = ms[0][d], ms[1][d]
-                ax.plot(LEVELS, coverage_curve(y, mmu, np.sqrt(msig ** 2 + sa ** 2)), color=C_SWAG,
-                        lw=1.4, label="MultiSWAG, combined")
+            if b is not None:
+                ax.plot(LEVELS, coverage_curve(b["y"], b["mu"], b["sigma_epi"]), color=C_ENS, lw=1.2, ls="--",
+                        label="Ensemble, epistemic only")
+                ax.plot(LEVELS, coverage_curve(b["y"], b["mu"], np.hypot(b["sigma_epi"], b["sigma_a"])), color=C_ENS, lw=1.4,
+                        label="Ensemble, combined")
+                m = daytime_band(f"{arch}_swag", site, h)
+                if m is not None:
+                    ax.plot(LEVELS, coverage_curve(m["y"], m["mu"], np.hypot(m["sigma_epi"], b["sigma_a"])), color=C_SWAG,
+                            lw=1.4, label="MultiSWAG, combined")
             ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.set_aspect("equal")
             ax.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0", "0.25", "0.5", "0.75", "1"])
             style_axes(ax)
@@ -97,8 +80,8 @@ def fig_reliability(arch):
                 ax.set_xlabel("Nominal coverage")
             if j == 0:
                 ax.set_ylabel("Empirical coverage")
-    h, l = axes[0, 0].get_legend_handles_labels()
-    fig.legend(h, l, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.03))
+    handles = {l: h for ax in axes.flat for h, l in zip(*ax.get_legend_handles_labels())}
+    fig.legend(handles.values(), handles.keys(), loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.03))
     fig.subplots_adjust(bottom=0.16, wspace=0.08, hspace=0.12)
     return fig
 
@@ -107,16 +90,13 @@ def fig_sigma_error(arch):
     fig, axes = grid()
     for i, site in enumerate(SITES):
         for j, h in enumerate(HOURS):
-            ax, b = axes[i, j], ensemble_band(arch, site, h)
-            d = b["day"]
-            err = (b["y"] - b["mu"])[d]
-            st = np.sqrt(b["sigma_epi"] ** 2 + b["sigma_a"] ** 2)[d]
-            edges = np.quantile(st, np.linspace(0, 1, 11))
-            k = np.clip(np.digitize(st, edges[1:-1]), 0, 9)
-            xs = np.array([st[k == q].mean() for q in range(10)])
-            ys = np.array([np.sqrt((err[k == q] ** 2).mean()) for q in range(10)])
+            ax, b = axes[i, j], daytime_band(f"{arch}_combined_uq", site, h)
             ax.plot([0, 500], [0, 500], color=C_REF, lw=0.8, ls=":")
-            ax.plot(xs, ys, color=C_ENS, lw=1.2, marker="o", ms=3.2, label="Ensemble, combined band")
+            if b is not None:
+                err, sigma = b["y"] - b["mu"], np.hypot(b["sigma_epi"], b["sigma_a"])
+                decile = np.clip(np.digitize(sigma, np.quantile(sigma, np.linspace(0, 1, 11))[1:-1]), 0, 9)
+                ax.plot([sigma[decile == q].mean() for q in range(10)],
+                        [np.sqrt((err[decile == q] ** 2).mean()) for q in range(10)], color=C_ENS, lw=1.2, marker="o", ms=3.2)
             ax.set_xlim(0, 500); ax.set_ylim(0, 500); ax.set_aspect("equal")
             style_axes(ax)
             if i == 1:
@@ -127,16 +107,12 @@ def fig_sigma_error(arch):
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--arch", default="resnet")
-    args = p.parse_args()
-    paths.FIGURES.mkdir(parents=True, exist_ok=True)
-    for name, make in (("fig_uq_reliability", fig_reliability), ("fig_uq_sigma_error", fig_sigma_error)):
-        fig = make(args.arch)
-        for ext in ("pdf", "png"):
-            fig.savefig(paths.FIGURES / f"{name}_{args.arch}.{ext}")
-        plt.close(fig)
-        print(f"Saved -> {paths.rel(paths.FIGURES / f'{name}_{args.arch}.pdf')}")
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--arch", default="resnet", choices=list(ARCHS))
+    arch = p.parse_args().arch
+    plot_style.apply()
+    plot_style.save(fig_reliability(arch), f"fig_uq_reliability_{arch}")
+    plot_style.save(fig_sigma_error(arch), f"fig_uq_sigma_error_{arch}")
 
 
 if __name__ == "__main__":

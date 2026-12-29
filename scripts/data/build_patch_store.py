@@ -1,124 +1,79 @@
-"""Build the per-site patch store: crop the full GOES-16 MCMIPF hourly frames
-(6 slots x 16 channels x 256 x 256) to a P x P window centred on each site.
+"""Build the satellite store every model reads: P x P windows centred on each station.
 
-Every model reads these crops instead of the full frames, which cuts the I/O of
-training by orders of magnitude. Only the hours some manifest actually uses (the
-history timestamps of train/val/test, over every horizon) are cropped.
+Turns the counts of data/goes16_sites into physical units (reflectance factor for bands 1-6,
+brightness temperature in K for 7-16) and packs every image between the station's first and last
+ground record.
 
-Input:  data/goes16_mcmipf/<YYYY>/<MM>/<YYYYMMDD>_<HH>_MCMIPF.npz   key "mcmipf"
-        data/datasets/manifest_v1/<site>/h<hours>/manifest_{train,val,test}.parquet
-        data/datasets/manifest_v1/<site>/h<hours>/dataset_meta.json (site centre pixel)
-Output: data/patches_v1/<site>/P<patch>/<YYYY>/<MM>/<YYYYMMDD>_<HH>_patch.npz
-        key "patch", shape (6, 16, P, P), float16, NaN/inf set to 0
-
-Resume-safe: existing outputs are skipped. See EXCLUDED_HOURS below. Replaces the earlier notebook
-Support_build_patch_store.ipynb (same cropping), which expected one manifest per
-site rather than one per site and horizon.
+Input:  data/goes16_sites and data/goes16_index (scripts/data/download_goes.py --keep sites)
+Output: data/patches_v2/<site>/P<patch>/
+        frames.npy         float32 (hours, 6, 16, P, P), the station at index P // 2
+        frames_valid.npy   bool (hours, 6): the image exists and has data in every pixel and band of
+                           the SITE_SIZE window, so the same images are valid for every patch size
+        frames_index.json  the hour (YYYYMMDD_HH, UTC) of each row
 
 Usage (from repo root):
-    .venv/bin/python scripts/data/build_patch_store.py                 # both sites
-    .venv/bin/python scripts/data/build_patch_store.py --site elpaso
+    .venv/bin/python scripts/data/build_patch_store.py              # both sites, 16 x 16
 """
 from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
 import numpy as np
 import pandas as pd
-from solar_uq import paths
-
-MCMIPF_ROOT  = paths.GOES_MCMIPF
-MANIFESTS    = paths.MANIFESTS
-OUT_ROOT     = paths.PATCHES
-
-# Hours the store every published run trained on does NOT contain, although their
-# source files exist and read fine. Whatever skipped them when the store was built
-# (2026-03) is not known; the training loaders drop manifest rows whose patches are
-# absent (solar_uq.data.filter_missing_patches), so every run saw the manifests minus
-# these rows: Uniandes 54/30/30 (train/val/test) samples at 1 h and 31/18/18 at 3 h,
-# none at 6 h, as the training logs report. Excluding them here makes a rebuild give
-# the same data the results came from. --include_excluded builds them too.
-EXCLUDED_HOURS = {
-    "uniandes": {("20231128", hh) for hh in ("00", "01", "02", "03")}
-              | {(d, hh) for d in ("20240929", "20241230", "20250327") for hh in ("18", "19", "20", "21", "22")},
-    "elpaso": set(),
-}
+from solar_uq import goes, paths
+from solar_uq.clearsky import STATIONS
+from solar_uq.ground import ground_record
 
 
-def extract_patch(frame_chw: np.ndarray, center_rc: tuple[int, int], patch: int) -> np.ndarray:
-    r0, c0 = center_rc
-    half = patch // 2
-    return frame_chw[:, r0 - half:r0 + half, c0 - half:c0 + half]          # (C, P, P)
+def site_days(site: str) -> pd.DatetimeIndex:
+    """UTC days with ground data at the station; a rehearsal takes the ones already downloaded."""
+    index = ground_record(site).index
+    days = pd.date_range(index[0].floor("D"), index[-1].floor("D"))
+    return days[[(paths.GOES_SITES / f"{d:%Y/%Y%m%d}.npz").is_file() for d in days]] if paths.REHEARSAL else days
 
 
-def hour_src_path(t: pd.Timestamp, mcmipf_root: Path = MCMIPF_ROOT) -> Path:
-    return mcmipf_root / t.strftime("%Y") / t.strftime("%m") / f"{t.strftime('%Y%m%d')}_{t.strftime('%H')}_MCMIPF.npz"
+def read_day(site: str, patch: int, day: pd.Timestamp) -> tuple[np.ndarray, np.ndarray]:
+    """(144, 16, P, P) physical values and (144,) validity of one day."""
+    name = f"{day:%Y}/{day:%Y%m%d}.npz"
+    index = np.load(paths.GOES_INDEX / name)
+    counts = np.load(paths.GOES_SITES / name)[site]
+    valid = (index["status"] == 1) & (counts != goes.FILL).all((1, 2, 3))
+    a = counts.shape[-1] // 2 - patch // 2
+    x = goes.to_physical(counts[:, :, a:a + patch, a:a + patch], index["scale"], index["offset"])
+    x[~valid] = 0.0
+    return x, valid
 
 
-def crop_hour(src: Path, center_rc: tuple[int, int], patch: int, dtype: str = "float16") -> np.ndarray:
-    """(6, 16, P, P) crop of one hourly MCMIPF file, NaN/inf -> 0."""
-    with np.load(src) as d:
-        arr = d["mcmipf"].astype(np.float32)                                # (6, 16, 256, 256)
-    out = np.stack([np.nan_to_num(extract_patch(arr[s], center_rc, patch), nan=0.0, posinf=0.0, neginf=0.0)
-                    for s in range(arr.shape[0])], axis=0)
-    return out.astype(np.float16 if dtype == "float16" else np.float32)
-
-
-def needed_hours(site: str) -> tuple[set[tuple[str, str]], tuple[int, int], int]:
-    """Hour keys (YYYYMMDD, HH) used by any manifest of the site, plus its centre pixel."""
-    keys: set[tuple[str, str]] = set()
-    center = grid = None
-    for hdir in sorted((MANIFESTS / site).glob("h*")):
-        meta = json.loads((hdir / "dataset_meta.json").read_text(encoding="utf-8"))
-        c = (int(meta["site_center_pix"]["row"]), int(meta["site_center_pix"]["col"]))
-        assert center is None or c == center, f"{site}: centre pixel differs between horizons"
-        center, grid = c, int(meta["grid_size"])
-        for split in ("train", "val", "test"):
-            for x in pd.read_parquet(hdir / f"manifest_{split}.parquet")["history_ts"]:
-                for ts in (json.loads(x) if isinstance(x, str) else x):
-                    t = pd.to_datetime(ts, utc=True)
-                    keys.add((t.strftime("%Y%m%d"), t.strftime("%H")))
-    if center is None:
-        raise SystemExit(f"no manifests under {MANIFESTS / site}: run scripts/data/build_manifests.py first")
-    return keys, center, grid
-
-
-def build_site(site: str, patch: int, dtype: str, include_excluded: bool = False) -> None:
-    keys, center, grid = needed_hours(site)
-    if not include_excluded:
-        keys -= EXCLUDED_HOURS[site]
-    half = patch // 2
-    assert patch % 2 == 0 and half <= center[0] <= grid - half and half <= center[1] <= grid - half
-    print(f"[{site}] centre={center} | hour files needed: {len(keys)}", flush=True)
-    done = skip = miss = 0
-    for ymd, hh in sorted(keys):
-        t = pd.Timestamp(f"{ymd} {hh}:00:00", tz="UTC")
-        out = OUT_ROOT / site / f"P{patch}" / t.strftime("%Y") / t.strftime("%m") / f"{ymd}_{hh}_patch.npz"
-        if out.exists():
-            skip += 1
-            continue
-        src = hour_src_path(t)
-        if not src.exists():                       # manifests already filter coverage; be safe
-            miss += 1
-            continue
-        out.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(out, patch=crop_hour(src, center, patch, dtype))
-        done += 1
-    print(f"[{site}] done={done} skipped={skip} missing_source={miss} -> {OUT_ROOT / site / f'P{patch}'}", flush=True)
+def build(site: str, patch: int, workers: int) -> None:
+    days = site_days(site)
+    root = paths.patch_dir(site, patch)
+    root.mkdir(parents=True, exist_ok=True)
+    index = root / "frames_index.json"
+    index.unlink(missing_ok=True)                         # written last: its presence means "complete"
+    frames = np.lib.format.open_memmap(root / "frames.npy", mode="w+", dtype=np.float32,
+                                       shape=(24 * len(days), 6, len(goes.BANDS), patch, patch))
+    valid = np.zeros(frames.shape[:2], bool)
+    with ProcessPoolExecutor(workers) as ex:
+        for i, (x, ok) in enumerate(ex.map(partial(read_day, site, patch), days, chunksize=4)):
+            frames[24 * i:24 * (i + 1)] = x.reshape(24, 6, *x.shape[1:])
+            valid[24 * i:24 * (i + 1)] = ok.reshape(24, 6)
+    frames.flush()
+    np.save(root / "frames_valid.npy", valid)
+    index.write_text(json.dumps([f"{d:%Y%m%d}_{h:02d}" for d in days for h in range(24)]))
+    print(f"[{site}] P{patch}: {valid.sum():,} valid images of {valid.size:,} -> {paths.rel(root)}", flush=True)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--site", choices=["uniandes", "elpaso"], default=None, help="default: both")
+    ap.add_argument("--sites", nargs="+", default=list(STATIONS), choices=list(STATIONS))
     ap.add_argument("--patch", type=int, default=16)
-    ap.add_argument("--dtype", choices=["float16", "float32"], default="float16")
-    ap.add_argument("--include_excluded", action="store_true",
-                    help="also crop EXCLUDED_HOURS (changes the data relative to the published runs)")
+    ap.add_argument("--workers", type=int, default=8)
     args = ap.parse_args()
-    for site in ([args.site] if args.site else ["uniandes", "elpaso"]):
-        build_site(site, args.patch, args.dtype, args.include_excluded)
+    for site in args.sites:
+        build(site, args.patch, args.workers)
 
 
 if __name__ == "__main__":
