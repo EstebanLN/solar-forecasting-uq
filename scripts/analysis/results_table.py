@@ -5,9 +5,16 @@
 
 Everything is computed here from the saved forecasts (solar_uq.run_select), never copied from a summary:
 RMSE_day and MAE_day over the daytime samples (y >= 20 W/m2), and the skill 1 - RMSE_day / RMSE_day of the
-reference, against persistence and against climatology-persistence (CLIPER). Two samples: "all", every row
-of the test manifest, and "on_the_hour", the rows whose origin is a full hour, which are the only ones
-SARIMA forecasts.
+reference, against persistence and against climatology-persistence (CLIPER). Four samples:
+
+  all            every row of the test manifest
+  on_the_hour    the rows whose origin is a full hour, the only ones SARIMA forecasts
+  day_origin     the rows whose last image was taken with the sun up
+  night_origin   the others: the reflective channels of that image (1-6) are dark
+
+The last two answer how much an image-only network loses when it starts from the night. Their targets fall at
+different hours of the day, so their errors are not compared with each other but each with CLIPER, which from a
+night origin is the climatology.
 
 It stops if scripts/analysis/audit_runs.py finds an error (--skip_audit to look at a partial grid).
 Output: results/master.csv (one row per seed), results/summary.csv and results/summary.md (mean and
@@ -24,6 +31,8 @@ import numpy as np
 import pandas as pd
 
 from solar_uq import paths
+from solar_uq.clearsky import clear_sky_ghi
+from solar_uq.ground import STEP
 from solar_uq.metrics import metrics_from_arrays, skill_score
 from solar_uq.run_select import (
     HOURS, REPORT_SEEDS, SITES, canonical_runs, model_forecasts, reference_forecasts, sarima_forecasts,
@@ -33,15 +42,24 @@ from solar_uq.zoo import ARCHS
 REFERENCES = {"persistence": "Persistence", "smart_persistence": "Smart persistence", "climatology": "Climatology",
               "cliper": "CLIPER"}
 LABELS = {**REFERENCES, "sarima": "SARIMA", **ARCHS}
+SAMPLES = {"all": "Every test sample", "on_the_hour": "On-the-hour origins, with SARIMA",
+           "day_origin": "Origins with the sun up",
+           "night_origin": "Origins with the sun down (persistence is close to zero: read the skill against CLIPER)"}
+
+
+def sample_masks(site: str, origins: pd.DatetimeIndex) -> dict[str, np.ndarray]:
+    sun_up = (clear_sky_ghi(site, origins + STEP / 2) > 0).to_numpy()
+    return {"all": np.ones(len(origins), bool), "on_the_hour": np.asarray(origins.minute == 0),
+            "day_origin": sun_up, "night_origin": ~sun_up}
 
 
 def cell_rows(site: str, hours: int) -> list[dict]:
     ref, rows = reference_forecasts(site, hours), []
+    masks = sample_masks(site, ref.index)
 
-    def add(model, seed, forecast, samples):
+    def add(model, seed, forecast, samples=tuple(SAMPLES)):
         for sample in samples:
-            use = np.ones(len(ref), bool) if sample == "all" else ref.index.minute == 0
-            use &= np.isfinite(forecast.to_numpy())
+            use = masks[sample] & np.isfinite(forecast.to_numpy())
             y = ref["y"].to_numpy()[use]
             m = metrics_from_arrays(y, forecast.to_numpy()[use])
             base = {k: metrics_from_arrays(y, ref[k].to_numpy()[use])["rmse_day"] for k in ("persistence", "cliper")}
@@ -51,15 +69,16 @@ def cell_rows(site: str, hours: int) -> list[dict]:
                              skill_day_vs_cliper=skill_score(m["rmse_day"], base["cliper"])))
 
     for name in REFERENCES:
-        add(name, None, ref[name], ("all", "on_the_hour"))
+        add(name, None, ref[name])
     if (paths.RUNS / "sarima" / site / "forecasts.parquet").is_file():
         add("sarima", None, sarima_forecasts(site, hours).reindex(ref.index), ("on_the_hour",))
     for arch in ARCHS:
         for seed, forecast in model_forecasts(arch, site, hours).items():
-            add(arch, seed, forecast, ("all", "on_the_hour"))
+            add(arch, seed, forecast)
+            scored = next(r["rmse_day"] for r in reversed(rows) if r["sample"] == "all")
             stored = canonical_runs(arch)[site, hours, seed]["summary"]["best_model"]["final_test"]["rmse_day"]
-            if not np.isclose(stored, rows[-2]["rmse_day"], rtol=1e-4):
-                raise SystemExit(f"{arch} {site} h{hours} s{seed}: test_pred.npz gives {rows[-2]['rmse_day']:.2f}, its summary {stored:.2f}")
+            if not np.isclose(stored, scored, rtol=1e-4):
+                raise SystemExit(f"{arch} {site} h{hours} s{seed}: test_pred.npz gives {scored:.2f}, its summary {stored:.2f}")
     return rows
 
 
@@ -72,7 +91,7 @@ def markdown(table: pd.DataFrame) -> str:
         std = r[f"{col}_std"]
         return f"{r[f'{col}_mean']:{fmt}}" + (f" ± {std:{fmt}}" if np.isfinite(std) else "")
 
-    for sample, title in (("all", "Every test sample"), ("on_the_hour", "On-the-hour origins, with SARIMA")):
+    for sample, title in SAMPLES.items():
         out += ["", f"## {title}"]
         for (site, hours), part in table[table["sample"] == sample].groupby(["site", "hours_ahead"]):
             out += ["", f"### {site}, {hours} h ({int(part['n_day'].iloc[0])} samples)", "",
@@ -98,12 +117,11 @@ def main() -> None:
     table = runs.groupby(["sample", "site", "hours_ahead", "model"], sort=False).agg(
         n_seeds=("seed", "count"), n_day=("n_day", "first"),
         **{f"{s}_{f}": (s, f) for s in scores for f in ("mean", "std")}).reset_index()
-    results = paths.RUNS / "results" if paths.REHEARSAL else paths.RESULTS
-    results.mkdir(exist_ok=True)
-    runs.to_csv(results / "master.csv", index=False, float_format="%.4f")
-    table.to_csv(results / "summary.csv", index=False, float_format="%.4f")
+    paths.RESULTS.mkdir(exist_ok=True)
+    runs.to_csv(paths.RESULTS / "master.csv", index=False, float_format="%.4f")
+    table.to_csv(paths.RESULTS / "summary.csv", index=False, float_format="%.4f")
     text = markdown(table)
-    (results / "summary.md").write_text(text, encoding="utf-8")
+    (paths.RESULTS / "summary.md").write_text(text, encoding="utf-8")
     print(text)
 
 

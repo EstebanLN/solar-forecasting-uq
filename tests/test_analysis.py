@@ -13,7 +13,7 @@ from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES
 
 ROOT = Path(__file__).resolve().parents[1]
 N_DAYS, SIGMA_EPI, SIGMA_A = 60, 30.0, 40.0
-ERRORS = {"surface_only": 80.0, "surface_mlp": 60.0, "mlp": 70.0, "fusion_resnet": 50.0}          # daytime RMSE built into each network
+ERRORS = {"surface_only": 80.0, "surface_mlp": 60.0, "mlp": 70.0, "fusion_resnet": 50.0}      # daytime RMSE of each
 
 
 def load(relative):
@@ -57,7 +57,8 @@ def grid(tmp_path, monkeypatch):
                     names[seed] = f"{site}_H{6 * h}_L24_P16_seed{seed}_20270101_00000{seed % 10}"
                     write(runs / arch / names[seed], dict(
                         arch=arch, **cell, seed=seed, best_model=dict(final_val=dict(rmse_day=1.0), final_test=dict(rmse_day=size)),
-                        optuna=dict(best_params={}, n_trials=75, epochs=20, patience=6), refit=dict(all_draws=[1, 2, 3], epochs=30, patience=8),
+                        optuna=dict(best_params={}, n_trials=75, epochs=20, patience=6),
+                        refit=dict(all_draws=[1, 2, 3], epochs=30, patience=8),
                         spatial=dict(patch=16), temporal=dict(history_steps_L=24),
                         data_paths=dict(manifests=paths.rel(paths.manifest_dir(site, h)), patches=paths.rel(paths.patch_dir(site)))),
                         t=t.to_numpy(), y=y, yhat=y + size * off)
@@ -66,7 +67,8 @@ def grid(tmp_path, monkeypatch):
                     flat = dict(y=y, mu=mu, sigma_epi=np.full(len(y), SIGMA_EPI))
                     source = dict(method="combined_uq", arch=arch, **cell, source_runs=names)
                     write(runs / f"{arch}_combined_uq" / f"{site}_H{6 * h}", source, **flat, sigma_a=np.full(len(y), SIGMA_A))
-                    write(runs / f"{arch}_swag" / f"multi_{site}_h{h}_M3", dict(source, method="multiswag", protocol=dict(swa_lr=1e-3)), **flat)
+                    write(runs / f"{arch}_swag" / f"multi_{site}_h{h}_M3",
+                          dict(source, method="multiswag", protocol=dict(swa_lr=1e-3)), **flat)
                     for seed in REPORT_SEEDS:            # three members at mu -10, mu, mu + 10
                         write(runs / f"{arch}_mc_dropout" / f"{site}_H{6 * h}_seed{seed}", dict(
                             source, method="mc_dropout", seed=seed, source_runs={seed: names[seed]}, mc_dropout=dict(n_passes=50)),
@@ -125,6 +127,17 @@ def test_results_table(grid, monkeypatch):
     assert row["skill_day_mean"] == pytest.approx(0.5) and row["skill_day_vs_cliper_mean"] == pytest.approx(1 - 50 / 80)
     assert table.loc["on_the_hour", "elpaso", 3, "sarima"]["skill_day_mean"] == pytest.approx(0.3)
     assert ("all", "elpaso", 3, "sarima") not in table.index
+    day, night = (table.loc[s, "uniandes", 6, "mlp"] for s in ("day_origin", "night_origin"))
+    assert night["n_day"] > 0 and day["n_day"] + night["n_day"] == table.loc["all", "uniandes", 6, "mlp"]["n_day"]
+    assert night["skill_day_vs_cliper_mean"] == pytest.approx(1 - 70 / 80)
+
+
+def test_origins_are_split_by_the_sun():
+    origins = pd.DatetimeIndex([f"2024-03-20 {t}" for t in ("05:00", "10:30", "11:30", "17:00", "22:30", "23:30")], tz="UTC")
+    for site in SITES:                    # midnight, before and after sunrise, noon, before and after sunset
+        masks = load("analysis/results_table.py").sample_masks(site, origins)
+        assert masks["day_origin"].tolist() == [False, False, True, True, True, False]
+        assert (masks["night_origin"] == ~masks["day_origin"]).all()
 
 
 def test_paired_comparison(grid):
