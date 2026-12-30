@@ -1,11 +1,14 @@
 #!/usr/bin/env python
 """Does the difference between two forecasts survive other weather? Paired block bootstrap over days.
 
-Three families of comparisons, fixed before seeing any result; Holm's correction inside each:
+Four families of comparisons, fixed before knowing how any of them turns out; Holm's correction inside each:
 
   fusion_vs_surface   each fusion network against the surface-only network (12 comparisons): what the
                       satellite adds
   surface_vs_images   the MLP on the surface record against the same MLP on the images (6 comparisons)
+  encoder             between networks that read only images (18 comparisons): the pixel graph against the
+                      convolution, the tuned graph against the fixed one, and the neighbouring tiles
+                      against the central patch alone
   model_vs_cliper     every network against climatology-persistence (one per architecture and cell)
 
 The statistic is the difference in daytime skill, averaged over the seeds both have. Days are resampled in
@@ -29,6 +32,12 @@ from solar_uq.provenance import provenance, save_json
 from solar_uq.run_select import HOURS, SITES, model_forecasts, reference_forecasts
 from solar_uq.zoo import ARCHS, FUSIONS
 
+PAIRS = {
+    "fusion_vs_surface": [(fusion, "surface_only") for fusion in FUSIONS],
+    "surface_vs_images": [("surface_mlp", "mlp")],
+    "encoder": [("graphsage", "resnet"), ("graphsage", "graphsage_fixed"), ("convgraph", "resnet")],
+}
+
 
 def compare(site: str, hours: int, a: pd.DataFrame, b: pd.DataFrame, rng) -> dict:
     """a and b hold one column per seed; a reference repeats its only column for every seed of the other."""
@@ -50,27 +59,22 @@ def compare(site: str, hours: int, a: pd.DataFrame, b: pd.DataFrame, rng) -> dic
 def main() -> None:
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     rng = np.random.default_rng(20261130)
-    families = {"fusion_vs_surface": [], "surface_vs_images": [], "model_vs_cliper": []}
+    families = {name: [] for name in (*PAIRS, "model_vs_cliper")}
     for site in SITES:
         for hours in HOURS:
             models = {arch: model_forecasts(arch, site, hours) for arch in ARCHS}
             cliper = reference_forecasts(site, hours)["cliper"]
-            for arch, f in models.items():
-                if f.empty:
-                    continue
-                if arch in FUSIONS and not models["surface_only"].empty:
-                    families["fusion_vs_surface"].append(
-                        dict(model=arch, against="surface_only", **compare(site, hours, f, models["surface_only"], rng)))
-                if arch == "surface_mlp" and not models["mlp"].empty:
-                    families["surface_vs_images"].append(
-                        dict(model=arch, against="mlp", **compare(site, hours, f, models["mlp"], rng)))
-                families["model_vs_cliper"].append(
-                    dict(model=arch, against="cliper", **compare(site, hours, f, pd.DataFrame({s: cliper for s in f}), rng)))
+            for name, pairs in PAIRS.items():
+                families[name] += [dict(model=a, against=b, **compare(site, hours, models[a], models[b], rng))
+                                   for a, b in pairs if not (models[a].empty or models[b].empty)]
+            families["model_vs_cliper"] += [
+                dict(model=arch, against="cliper", **compare(site, hours, f, pd.DataFrame({s: cliper for s in f}), rng))
+                for arch, f in models.items() if not f.empty]
     for name, tests in families.items():
         holm(tests)
         print(f"\n{name} ({len(tests)} comparisons)")
         for t in tests:
-            print(f"  {t['model']:17s}{t['site']:9s}h{t['hours_ahead']} seeds={len(t['seeds'])} days={t['n_days']} "
+            print(f"  {t['model']:17s}{t['against']:16s}{t['site']:9s}h{t['hours_ahead']} seeds={len(t['seeds'])} days={t['n_days']} "
                   f"diff={t['difference']:+.3f} CI95=[{t['ci95'][0]:+.3f}, {t['ci95'][1]:+.3f}] p={t['p']:.4f} Holm={t['p_holm']:.4f}")
     out = paths.RUNS / "paired_comparison"
     out.mkdir(parents=True, exist_ok=True)

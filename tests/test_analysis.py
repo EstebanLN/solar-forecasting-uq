@@ -13,7 +13,8 @@ from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES
 
 ROOT = Path(__file__).resolve().parents[1]
 N_DAYS, SIGMA_EPI, SIGMA_A = 60, 30.0, 40.0
-ERRORS = {"surface_only": 80.0, "surface_mlp": 60.0, "mlp": 70.0, "fusion_resnet": 50.0}      # daytime RMSE of each
+ERRORS = {"surface_only": 80.0, "surface_mlp": 60.0, "mlp": 70.0, "fusion_resnet": 50.0,      # daytime RMSE of each
+          "resnet": 65.0, "graphsage": 55.0, "graphsage_fixed": 75.0, "convgraph": 65.0}
 
 
 def load(relative):
@@ -147,6 +148,10 @@ def test_paired_comparison(grid):
     assert len(fusion) == 6 and all(t["difference"] == pytest.approx(0.3) and t["p_holm"] < 0.01 for t in fusion)
     inputs = out["surface_vs_images"]
     assert len(inputs) == 6 and all(t["difference"] == pytest.approx(0.1) for t in inputs)
+    encoder = {(t["model"], t["against"]): t["difference"] for t in out["encoder"]}
+    assert len(out["encoder"]) == 18 and encoder == {("graphsage", "resnet"): pytest.approx(0.1),
+                                                     ("graphsage", "graphsage_fixed"): pytest.approx(0.2),
+                                                     ("convgraph", "resnet"): pytest.approx(0)}
     ties = [t for t in out["model_vs_cliper"] if t["model"] == "surface_only"]            # both at 80 W/m2
     assert len(ties) == 6 and all(abs(t["difference"]) < 1e-9 for t in ties)
 
