@@ -21,7 +21,7 @@ OUT_OF_MEMORY = 75       # exit code of a search that other jobs left without GP
 # ---------------------------------------------------------------------------
 
 def seed_everything(seed: int) -> None:
-    """Set all relevant seeds for reproducibility."""
+    """Set all relevant seeds and the numerical settings every training shares."""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -29,6 +29,9 @@ def seed_everything(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
+    # Adam's averages of a vanishing gradient decay into denormal numbers (below 1e-38), which a CPU
+    # multiplies up to fifty times slower. Rounded to zero, the epochs keep their speed.
+    torch.set_flush_denormal(True)
 
 
 # ---------------------------------------------------------------------------
