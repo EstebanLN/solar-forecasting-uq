@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""How much the clear-sky model and the rule for failing sensors weigh on the reference forecasts.
+"""How much the clear-sky model weighs on the reference forecasts.
 
     python scripts/baselines/reference_sensitivity.py
 
@@ -9,8 +9,6 @@ Test RMSE_day of persistence and CLIPER in every cell, as reported and after one
                    by it again, so a constant bias can only act through the CLEAR_MIN and K_MAX limits
   monthly_sky      the clear-sky GHI corrected by calendar month with the 90th percentile of the index in
                    training: what a bias that changes along the year costs
-  erratic_kept     the test samples that the rule for erratic days leaves out are scored too; the parameters
-                   of CLIPER stay as reported
 
 It also prints the median clear-sky index of the hours without clouds, which is 1 for an unbiased model.
 Output: results/reference_sensitivity.csv.
@@ -25,9 +23,7 @@ import pandas as pd
 
 from solar_uq import paths
 from solar_uq.baselines.reference import ReferenceForecaster
-from solar_uq.clearsky import unmeasured_reasons
-from solar_uq.data import FrameStore
-from solar_uq.ground import STEP, ground_record
+from solar_uq.ground import ground_record
 from solar_uq.metrics import DAY_GHI, metrics_from_arrays
 from solar_uq.run_select import HOURS, SITES
 
@@ -46,12 +42,6 @@ def monthly_factor(k: pd.Series, train: np.ndarray) -> pd.Series:
     return pd.Series(by_month.reindex(k.index.month).to_numpy(), k.index)
 
 
-def samples(usable: pd.Series, imaged: pd.Series, hours: int, steps: int) -> pd.DatetimeIndex:
-    """Origins with a whole usable history and a usable target, as scripts/data/build_manifests.py takes them."""
-    history = (usable & imaged).astype(int).rolling(steps).sum() == steps
-    return usable.index[history & usable.shift(-hours * (pd.Timedelta(hours=1) // STEP), fill_value=False)]
-
-
 def site_rows(site: str) -> list[dict]:
     g, rows = ground_record(site), []
     meta = json.loads((paths.manifest_dir(site, 1) / "dataset_meta.json").read_text())
@@ -64,18 +54,13 @@ def site_rows(site: str) -> list[dict]:
 
     skies = {"reported": g["clear_sky"], "scaled_sky": SCALE * g["clear_sky"],
              "monthly_sky": g["clear_sky"] * monthly_factor(k, train)}
-    all_but_erratic = ~unmeasured_reasons(g["ghi"], g["clear_sky"]).drop(columns="erratic").any(axis=1)
-    imaged = pd.Series(g.index.isin(FrameStore(paths.patch_dir(site)).timestamps()), g.index)
 
     for hours in HOURS:
         t = {s: pd.DatetimeIndex(pd.to_datetime(pd.read_parquet(paths.manifest_dir(site, hours) / f"manifest_{s}.parquet",
                                                                 columns=["t_label"])["t_label"], utc=True)) for s in ("train", "test")}
-        if not samples(g["measured"][test], imaged[test], hours, meta["history_steps"]).equals(t["test"].as_unit(g.index.unit)):
-            raise SystemExit(f"{site} h{hours}: the samples built here are not those of the manifest")
-        wider = samples(all_but_erratic[test], imaged[test], hours, meta["history_steps"])
-        for case, sky, origins in (*((c, s, t["test"]) for c, s in skies.items()), ("erratic_kept", g["clear_sky"], wider)):
-            forecast = ReferenceForecaster(g["ghi"], sky, ~g["measured"], hours).fit(t["train"]).point(origins)
-            y = g["ghi"].reindex(origins + pd.Timedelta(hours=hours)).to_numpy()
+        for case, sky in skies.items():
+            forecast = ReferenceForecaster(g["ghi"], sky, ~g["measured"], hours).fit(t["train"]).point(t["test"])
+            y = g["ghi"].reindex(t["test"] + pd.Timedelta(hours=hours)).to_numpy()
             rows.append(dict(site=site, hours_ahead=hours, case=case, n_day=int((y >= DAY_GHI).sum()),
                              **{f"rmse_day_{m}": metrics_from_arrays(y, forecast[m])["rmse_day"] for m in ("persistence", "cliper")}))
     return rows

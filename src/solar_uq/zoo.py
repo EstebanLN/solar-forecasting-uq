@@ -56,11 +56,13 @@ def loader_workers(arch: str, training: bool = True) -> int:
 
 
 def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
-               k_neighbors: int = 8, day_threshold: float = DAY_GHI, day_only: bool = False) -> dict:
+               k_neighbors: int = 8, day_threshold: float = DAY_GHI, day_only: bool = False,
+               extra: pd.DataFrame | None = None) -> dict:
     """Datasets, input statistics, normaliser and persistence baselines of a cell.
 
     day_only keeps the samples with y >= day_threshold in the three datasets. The normaliser and
     the tabular statistics still come from the whole training manifest, as for the mean models.
+    extra adds a dataset of that name with other samples, given as rows of a manifest.
     A rehearsal keeps a few samples of each split (paths.rehearsal_draw).
     """
     cell = paths.manifest_dir(site, hours)
@@ -68,7 +70,7 @@ def build_data(arch: str, site: str, hours: int, seed: int, patch: int = 16,
             for k in ("train", "val", "test")}
     L = read_history_steps_from_manifest(mans["train"])
     normalizer = TargetNormalizer.from_train(mans["train"]["y"].astype(float).to_numpy())
-    split = mans
+    split = mans if extra is None else {**mans, "extra": extra}
     if day_only:
         split = {k: m[m["y"] >= day_threshold].reset_index(drop=True) for k, m in split.items()}
     if paths.REHEARSAL:

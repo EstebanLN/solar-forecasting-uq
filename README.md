@@ -98,7 +98,7 @@ python scripts/data/build_neighbor_pool.py             # only for ConvGraph
 
 ```bash
 python scripts/baselines/reference.py
-python scripts/baselines/reference_sensitivity.py      # bias of the clear-sky model and rule for erratic days
+python scripts/baselines/reference_sensitivity.py      # what a bias of the clear-sky model would change
 python scripts/baselines/sarima_order_search.py        # the order of each site, by validation RMSE
 python scripts/baselines/sarima.py --site elpaso       # and --site uniandes
 ```
@@ -145,6 +145,7 @@ python scripts/analysis/predictive_bands.py      # scores of every predictive ba
 python scripts/analysis/paper_figures.py
 python scripts/analysis/satellite_figures.py
 python scripts/analysis/cloud_reach.py           # how far from the station the images hold information
+python scripts/analysis/erratic_days.py          # what the rule for erratic days changes in the test scores
 python scripts/analysis/uq_figures.py --arch resnet
 ```
 

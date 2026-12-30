@@ -22,14 +22,13 @@ import json
 
 import numpy as np
 import pandas as pd
+
 from solar_uq import goes, paths
 from solar_uq.clearsky import STATIONS, unmeasured_reasons
 from solar_uq.data import FrameStore, parse_history
-from solar_uq.ground import STEP, STEP_MINUTES, ground_record
+from solar_uq.ground import STEP_MINUTES, ground_record
 from solar_uq.metrics import DAY_GHI
-
-HISTORY_HOURS = 4
-L = HISTORY_HOURS * 60 // STEP_MINUTES
+from solar_uq.samples import HISTORY_HOURS, L, build_manifest
 
 SPLITS = {                   # UTC dates; the end date is not included
     "uniandes": {
@@ -52,26 +51,6 @@ def require_checked_images(site: str) -> None:
     verdict = json.loads(paths.GOES_CHECK.read_text())[site]
     if not verdict["pass"] or (verdict["days"] != verdict["days_expected"] and not paths.REHEARSAL):
         raise SystemExit(f"{site}: check_goes.py did not pass on all days: {verdict}")
-
-
-def origins(measured: pd.Series, imaged: pd.Series) -> pd.Series:
-    """True at t if the L steps ending at t are measured and have an image. Regular 10-min index."""
-    return (measured & imaged).astype(int).rolling(L).sum() == L
-
-
-def build_manifest(site: str, ghi: pd.Series, measured: pd.Series, imaged: pd.Series, H: int) -> pd.DataFrame:
-    """Samples of one split, for targets H steps ahead; history and target both lie in the split."""
-    target_ok = measured.shift(-H, fill_value=False)
-    t = ghi.index[origins(measured, imaged) & target_ok]
-    iso = np.array([ts.isoformat() for ts in ghi.index])
-    last = ghi.index.get_indexer(t)
-    return pd.DataFrame({
-        "site": site,
-        "t_label": t,
-        "t_target": t + H * STEP,
-        "y": ghi.to_numpy(float)[last + H],
-        "history_ts": [iso[i - L + 1:i + 1].tolist() for i in last],
-    })
 
 
 def build(site: str, horizons: list[int], patch: int) -> None:

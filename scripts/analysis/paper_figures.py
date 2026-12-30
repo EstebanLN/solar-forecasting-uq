@@ -37,7 +37,7 @@ BARS = [a for a in ARCHS if a != "graphsage_fixed"]     # the ablation has its o
 
 
 def bars(value: str, label: str, lines: dict[str, str]):
-    table = pd.read_csv(paths.RESULTS / "summary.csv").query("sample == 'all'").set_index(["site", "model", "hours_ahead"])
+    table = pd.read_csv(paths.RESULTS / "summary.csv").query("sample == 'all'").set_index(["site", "model", "hours_ahead"]).sort_index()
     fig, axes = plt.subplots(1, 2, figsize=(plot_style.FULL_WIDTH_IN, 3.0), sharey=True)
     archs = [a for a in BARS if a in table.index.get_level_values("model")]
     width = 0.8 / len(archs)
@@ -49,6 +49,7 @@ def bars(value: str, label: str, lines: dict[str, str]):
         for name, style in lines.items():
             for j, h in enumerate(HOURS):
                 v = table.loc[(site, name, h), f"{value}_mean"]
+                ax.plot([j - 0.45, j + 0.45], [v, v], color="white", lw=2.5)        # so that it is seen on the dark bars
                 ax.plot([j - 0.45, j + 0.45], [v, v], color=plot_style.INK, lw=1, ls=style,
                         label={"cliper": "CLIPER", "persistence": "Persistence"}[name] if j == 0 else None)
         ax.set_title(SITE_LABEL[site])
