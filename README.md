@@ -77,7 +77,7 @@ reproduced by the image in [`docker/`](docker/).
 
 - **GOES-16 ABI L2 MCMIPF**: public, NOAA Open Data Dissemination (`s3://noaa-goes16`). The scripts read
   only the part around the stations, at the original resolution (2 km, 10 minutes, 16 bands).
-- **Ground stations**: availability and access terms to be defined. The CSV files go in `data/raw/ground/`.
+- **Ground stations**: available from the corresponding author upon reasonable request. The CSV files go in `data/raw/ground/`.
 
 ## Reproducing the experiments
 
