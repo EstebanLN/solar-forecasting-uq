@@ -14,7 +14,8 @@ Every estimator therefore speaks for the same three tuned models.
 Each is scored alone and combined with the aleatoric sigma_a of the variance networks of the cell,
 sqrt(sigma_epi^2 + sigma_a^2), the same sigma_a for all of them, so they differ only in the epistemic
 part. The combined band is also scored against the two probabilistic references of the cell
-(scripts/baselines/reference.py) and against the best band of constant width.
+(scripts/baselines/reference.py) and against the best band of constant width. Like the references, the
+bands of the networks are cut at zero (solar_uq.intervals).
 
 Paired block bootstrap over days (solar_uq.paired) of the relative difference in daytime CRPS of the
 combined bands, in families fixed beforehand, with Holm's correction inside each:
@@ -37,7 +38,7 @@ import numpy as np
 import pandas as pd
 
 from solar_uq import paths
-from solar_uq.intervals import band_scores, gaussian_crps, interval_score
+from solar_uq.intervals import Z, band_crps, band_scores, interval, interval_score
 from solar_uq.metrics import DAY_GHI
 from solar_uq.paired import BLOCK, RESAMPLES, daily_sums, holm, interval_and_p, resampled_means
 from solar_uq.provenance import provenance, save_json
@@ -122,7 +123,8 @@ def main() -> None:
                 crps[site, hours][n, "reference"] = ref[f"{n}_crps"].to_numpy()[day]
                 inside = (y >= ref[f"{n}_lo90"]) & (y <= ref[f"{n}_hi90"])
                 rows.append(dict(arch=n, site=site, hours_ahead=hours, band="reference", crps_day_combined=base[n]["crps"],
-                                 coverage_day_combined_90=float(inside[day].mean()), interval_score_90=base[n]["interval"]))
+                                 coverage_day_combined_90=float(inside[day].mean()), interval_score_90=base[n]["interval"],
+                                 interval_width_90=float((ref[f"{n}_hi90"] - ref[f"{n}_lo90"])[day].mean())))
             for arch in ARCHS:
                 runs = derived_runs(f"{arch}_combined_uq", site, hours)
                 if not runs:
@@ -135,9 +137,11 @@ def main() -> None:
                     for part in ("epistemic", "combined"):
                         for level, c in s.pop(f"coverage_day_{part}").items():
                             s[f"coverage_day_{part}_{level}"] = c
-                    crps[site, hours][arch, name] = gaussian_crps(y[day], b["mu"][day], np.hypot(b["sigma_epi"], sigma_a)[day])
-                    half = 1.644854 * np.hypot(b["sigma_epi"], sigma_a)[day]
-                    s["interval_score_90"] = interval_score(y[day], b["mu"][day] - half, b["mu"][day] + half, 0.1)
+                    sigma = np.hypot(b["sigma_epi"], sigma_a)[day]
+                    crps[site, hours][arch, name] = band_crps(y[day], b["mu"][day], sigma)
+                    lower, upper = interval(b["mu"][day], Z["90"] * sigma)
+                    s["interval_score_90"] = interval_score(y[day], lower, upper, 0.1)
+                    s["interval_width_90"] = float((upper - lower).mean())
                     for n in REFERENCES:
                         s[f"crps_skill_vs_{n}"] = 1 - s["crps_day_combined"] / base[n]["crps"]
                         s[f"interval_skill_vs_{n}"] = 1 - s["interval_score_90"] / base[n]["interval"]

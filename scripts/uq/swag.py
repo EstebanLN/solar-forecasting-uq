@@ -35,7 +35,7 @@ import torch.nn as nn
 from solar_uq import paths, zoo
 from solar_uq.cli import add_cell
 from solar_uq.data import make_loader
-from solar_uq.intervals import coverage, gaussian_crps
+from solar_uq.intervals import band_crps, coverage
 from solar_uq.metrics import metrics_from_arrays, skill_score
 from solar_uq.provenance import provenance, save_json
 from solar_uq.run_select import REPORT_SEEDS, SITES, swag_runs, swag_step_file
@@ -69,7 +69,7 @@ def band_metrics(y, mu, sigma, base_rmse_day, thr):
                sigma_day_mean=float(sigma[day].mean()),
                corr_sigma_abs_err_day=float(np.corrcoef(sigma[day], np.abs(y[day] - mu[day]))[0, 1]))
     out["coverage_day"] = coverage(y, mu, sigma, day)
-    out["crps_day"] = float(gaussian_crps(y[day], mu[day], sigma[day]).mean())
+    out["crps_day"] = float(band_crps(y[day], mu[day], sigma[day]).mean())
     return out
 
 

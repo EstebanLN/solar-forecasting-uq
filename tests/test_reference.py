@@ -73,7 +73,8 @@ def test_quantile_crps_matches_the_gaussian_closed_form():
 def test_no_constant_width_beats_the_one_used_as_reference():
     """So neither can a split-conformal band, whose width comes from other data."""
     rng = np.random.default_rng(2)
-    y, mu = rng.standard_t(3, 5000) * 100, np.zeros(5000)
+    mu = np.full(5000, 5000.0)                 # far from zero, where cutting the bands there changes nothing
+    y = mu + rng.standard_t(3, 5000) * 100
     best = sharpness(y, mu, np.full(5000, 80.0), np.ones(5000, bool))["interval_score_constant_width"]
     for w in np.linspace(50, 600, 50):
         assert interval_score(y, mu - w, mu + w, 0.1) >= best - 0.1
