@@ -3,8 +3,8 @@
 
     python scripts/baselines/sarima_order_search.py --workers 8
 
-Fits SARIMA(p,1,q)(P,1,Q)[24] with p, q in 0..3 and P, Q in 0..1 (60 orders) on the last 18 months of training
-of each site. The AIC only shortens the list: with the gaps of El Paso many estimations do not converge, and
+Fits SARIMA(p,1,q)(P,1,Q)[24] with p, q in 0..3 and P, Q in 0..1 (60 orders) on the training split of
+each site. The AIC only shortens the list: with the gaps of El Paso many estimations do not converge, and
 the likelihoods of those are not comparable. An order is kept if it converges at both sites, and orders are
 ranked by their distance to the lowest AIC at the site where that distance is larger. The first six are
 solar_uq.baselines.sarima.CANDIDATES, among which scripts/baselines/sarima.py chooses on validation.
@@ -26,7 +26,6 @@ from solar_uq.baselines.sarima import hourly_on_the_hour
 from solar_uq.ground import ground_record
 from solar_uq.run_select import SITES
 
-HOURS_USED = 18 * 30 * 24
 ORDERS = [((p, 1, q), (P, 1, Q, 24)) for p, q, P, Q in itertools.product(range(4), range(4), range(2), range(2)) if p or q]
 
 
@@ -37,7 +36,7 @@ def fit(site: str, order: tuple, seasonal: tuple) -> dict:
     t = pd.to_datetime(pd.read_parquet(paths.manifest_dir(site, 1) / "manifest_train.parquet")["t_label"], utc=True)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        r = SARIMAX(ghi.loc[t.min():t.max()].iloc[-HOURS_USED:], order=order, seasonal_order=seasonal, enforce_stationarity=False,
+        r = SARIMAX(ghi.loc[t.min():t.max()], order=order, seasonal_order=seasonal, enforce_stationarity=False,
                     enforce_invertibility=False).fit(disp=False, maxiter=150, low_memory=True)
     print(f"{site} SARIMA{order}{seasonal}: AIC {r.aic:.1f}, converged {r.mle_retvals['converged']}, {time.time() - t0:.0f} s", flush=True)
     return dict(site=site, order=str(order), seasonal=str(seasonal), aic=r.aic, bic=r.bic, converged=r.mle_retvals["converged"])
