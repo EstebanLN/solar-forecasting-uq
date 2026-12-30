@@ -144,6 +144,7 @@ python scripts/analysis/paired_comparison.py     # paired block bootstrap
 python scripts/analysis/predictive_bands.py      # scores of every predictive band
 python scripts/analysis/paper_figures.py
 python scripts/analysis/satellite_figures.py
+python scripts/analysis/cloud_reach.py           # how far from the station the images hold information
 python scripts/analysis/uq_figures.py --arch resnet
 ```
 
