@@ -142,6 +142,23 @@ def swag_step_file(arch: str, hours: int) -> Path:
     return paths.RUNS / f"{arch}_swag" / f"selected_lr_h{hours}.json"
 
 
+def swag_step(arch: str, hours: int) -> float | None:
+    """The step chosen for an architecture and horizon, if the variance networks it was scored with are the current ones."""
+    f = swag_step_file(arch, hours)
+    chosen = read_summary(f) if f.is_file() else {}
+    if "variance_runs" not in chosen:
+        return None
+    current = all((r := variance_run(arch, site, hours, chosen["seed"])) is not None and r["run_dir"].name == name
+                  for site, name in chosen["variance_runs"].items())
+    return chosen["swa_lr"] if current else None
+
+
+def multiswag_run(arch: str, site: str, hours: int) -> dict | None:
+    """The MultiSWAG mixture of a cell at the step chosen for it; one made at another step does not count."""
+    runs = [r for r in derived_runs(f"{arch}_swag", site, hours) if r["protocol"]["swa_lr"] == swag_step(arch, hours)]
+    return runs[-1] if runs else None
+
+
 def sgld_dir(run: dict, arch: str, arm: str) -> Path:
     """Directory shared by the chains of an SGLD arm. It names the tuned run, so another one gets another directory."""
     return paths.RUNS / f"{arch}_sgld" / (f"{run['site']}_H{run['hours'] * 6}_seed{run['seed']}_{arm}_"

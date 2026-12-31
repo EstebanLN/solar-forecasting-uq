@@ -28,8 +28,7 @@ from solar_uq.metrics import metrics_from_arrays, skill_score
 from solar_uq.cli import add_cell
 from solar_uq.intervals import coverage, sharpness
 from solar_uq.provenance import provenance, save_json
-from solar_uq.run_select import variance_run
-from solar_uq.variance_net import aleatoric_variance, gamma_params, make_variance_model
+from solar_uq.variance_net import aleatoric_variance, gamma_params
 
 
 def main():
@@ -46,15 +45,10 @@ def main():
     variance = {}
 
     def variance_head(seed, cell, D):
-        run = variance[seed] = variance_run(args.arch, args.site, args.hours_ahead, seed)
-        if run is None:
-            raise SystemExit(f"NO_VARIANCE {args.arch} {args.site} h{args.hours_ahead} s{seed}: no variance network "
-                             f"fitted on {cell['run_dir'].name}; train it with scripts/uq/variance_net.py")
-        vm = make_variance_model(zoo.build_model(args.arch, cell["best_params"], args.patch, D["L"],
-                                                 D["d_tab"], args.k_neighbors))
-        zoo.load_state(vm, run["run_dir"] / "best_variance_model.pt")
+        net, run = zoo.load_variance(args.arch, cell, D, args.patch, args.k_neighbors, DEV)
+        variance[seed] = run
         print(f"  seed {seed}: mean {cell['run_dir'].name} | variance {run['run_dir'].name}")
-        return vm.to(DEV).eval()
+        return net
 
     P = zoo.member_test_predictions(args.arch, args.site, args.hours_ahead, seeds, args.patch,
                                     args.k_neighbors, args.day_threshold, DEV, heads=variance_head)

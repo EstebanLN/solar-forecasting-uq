@@ -16,7 +16,7 @@ Stages, in the order in which they are launched:
     ensemble   deep ensemble of the three seeds
     combined   ensemble and variance networks in one band
     dropout    Monte Carlo dropout of the cells tuned to a non-zero rate
-    swag       step search at one seed, choice of the step, the other seeds, MultiSWAG
+    swag       step search at one seed, choice of the step (needs its variance networks), the other seeds, MultiSWAG
     lottery    iterative magnitude pruning of every cell
     sgld       four chains per arm of SGLD_ARMS, then their diagnosis; only the arms given with --arms
 
@@ -51,7 +51,7 @@ import numpy as np  # noqa: E402
 from solar_uq import paths, zoo  # noqa: E402
 from solar_uq.provenance import code_version, packages_off_the_lock  # noqa: E402
 from solar_uq.run_select import (  # noqa: E402
-    HOURS, REPORT_SEEDS, SITES, canonical_runs, derived_runs, read_summary, sgld_dir, swag_runs, swag_step_file,
+    HOURS, REPORT_SEEDS, SITES, canonical_runs, derived_runs, read_summary, sgld_dir, swag_runs, swag_step,
     variance_run,
 )
 from solar_uq.swag import LRS, SEARCH_SEED  # noqa: E402
@@ -200,8 +200,7 @@ def _swag_jobs(job, arch, h, sites, seeds) -> None:
     family, script = f"{arch}_swag", "uq/swag.py"
 
     def step():
-        f = swag_step_file(arch, h)
-        return read_summary(f)["swa_lr"] if f.is_file() else None
+        return swag_step(arch, h)
 
     for lr in LRS:
         for site in SITES:                # the choice averages both sites, whichever are asked for
@@ -209,9 +208,10 @@ def _swag_jobs(job, arch, h, sites, seeds) -> None:
                 ["--site", site, "--hours_ahead", str(h), "--seed", str(SEARCH_SEED), "--swa_lr", f"{lr:g}"],
                 done=lambda site=site, lr=lr: bool(swag_runs(arch, site, h, SEARCH_SEED, lr)),
                 ready=lambda site=site: _tuned(arch, site, h, SEARCH_SEED) is not None)
-    job("swag", f"swag_{arch}_h{h}_select", arch, family, script, ["--hours_ahead", str(h), "--select"], light=True,
+    job("swag", f"swag_{arch}_h{h}_select", arch, family, script, ["--hours_ahead", str(h), "--select"],
         done=lambda: step() is not None,
-        ready=lambda: all(swag_runs(arch, site, h, SEARCH_SEED, lr) for site in SITES for lr in LRS))
+        ready=lambda: all(_tuned(arch, site, h, SEARCH_SEED) and variance_run(arch, site, h, SEARCH_SEED) for site in SITES)
+        and all(swag_runs(arch, site, h, SEARCH_SEED, lr) for site in SITES for lr in LRS))
     for site in sites:
         cell = ["--site", site, "--hours_ahead", str(h)]
         for seed in (s for s in seeds if s != SEARCH_SEED):

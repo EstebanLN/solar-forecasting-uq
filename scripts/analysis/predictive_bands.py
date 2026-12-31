@@ -42,7 +42,7 @@ from solar_uq.intervals import Z, band_crps, band_scores, interval, interval_sco
 from solar_uq.metrics import DAY_GHI
 from solar_uq.paired import BLOCK, RESAMPLES, daily_sums, holm, interval_and_p, resampled_means
 from solar_uq.provenance import provenance, save_json
-from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES, derived_runs, reference_forecasts
+from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES, derived_runs, multiswag_run, reference_forecasts
 from solar_uq.zoo import ARCHS, FUSIONS
 
 REFERENCES = ("ch_peen", "dressed_cliper")
@@ -62,7 +62,7 @@ def mixture(members: list[dict]) -> dict[str, np.ndarray]:
 def bands_of(arch: str, site: str, hours: int, ensemble: dict) -> dict[str, tuple[dict, dict]]:
     """{band: (arrays, facts about its run)} of a cell."""
     out = {"deep_ensemble": (read_band(ensemble), {})}
-    for run in derived_runs(f"{arch}_swag", site, hours):
+    if run := multiswag_run(arch, site, hours):
         out["multiswag"] = read_band(run), dict(swa_lr=run["protocol"]["swa_lr"])
     dropout = [runs[-1] for s in REPORT_SEEDS if (runs := derived_runs(f"{arch}_mc_dropout", site, hours, s))]
     if len(dropout) == len(REPORT_SEEDS):

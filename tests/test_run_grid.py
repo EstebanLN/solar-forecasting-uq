@@ -11,7 +11,7 @@ import pytest
 
 from solar_uq import paths
 from solar_uq.provenance import packages_off_the_lock
-from solar_uq.run_select import sgld_dir, canonical_run, swag_step_file
+from solar_uq.run_select import canonical_run, multiswag_run, sgld_dir, swag_step_file
 
 spec = importlib.util.spec_from_file_location("run_grid", Path(__file__).resolve().parents[1] / "scripts" / "run_grid.py")
 grid = sys.modules["run_grid"] = importlib.util.module_from_spec(spec)      # dataclasses look the module up
@@ -87,13 +87,21 @@ def test_swag_goes_from_the_search_to_the_mixture():
     search = pending("swag")[0]
     assert len(search) == 2 * len(grid.LRS) and all("_s42_lr" in n for n in search)
     kept = {(site, lr): fit(site, 42, lr) for site in ("uniandes", "elpaso") for lr in grid.LRS}
+    assert pending("swag")[0] == []                          # the choice adds sigma_a, so it waits for the variance networks
+    heads = {site: derived("mlp_variance", 42, {42: names[site, 42]}, site=site) for site in ("uniandes", "elpaso")}
     assert pending("swag")[0] == ["swag_mlp_h6_select"]
     swag_step_file("mlp", 6).write_text(json.dumps(dict(swa_lr=1e-3)))
+    assert pending("swag")[0] == ["swag_mlp_h6_select"]      # chosen before sigma_a took part: chosen again
+    swag_step_file("mlp", 6).write_text(json.dumps(dict(swa_lr=1e-3, seed=42, variance_runs=heads)))
     assert pending("swag")[0] == ["swag_mlp_uniandes_h6_s1", "swag_mlp_uniandes_h6_s7"]
     members = {"42": kept["uniandes", 1e-3], **{str(s): fit("uniandes", s, 1e-3) for s in (1, 7)}}
     assert pending("swag")[0] == ["swag_mlp_uniandes_h6_multi"]
-    derived("mlp_swag", None, {s: names["uniandes", s] for s in SEEDS}, name="multi_uniandes_h6_M3", swag_runs=members)
+    derived("mlp_swag", None, {s: names["uniandes", s] for s in SEEDS}, name="multi_uniandes_h6_M3", swag_runs=members,
+            protocol=dict(swa_lr=1e-3))
     assert pending("swag")[0] == []
+    assert multiswag_run("mlp", "uniandes", 6) is not None
+    derived("mlp_variance", 42, {42: names["elpaso", 42]}, site="elpaso")                  # another sigma_a, another choice
+    assert pending("swag")[0] == ["swag_mlp_h6_select"] and multiswag_run("mlp", "uniandes", 6) is None
 
 
 def test_sgld_chains_then_diagnosis():

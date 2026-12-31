@@ -9,7 +9,7 @@ import pytest
 
 from solar_uq import paths
 from solar_uq.provenance import provenance
-from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES
+from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES, swag_step_file
 
 ROOT = Path(__file__).resolve().parents[1]
 N_DAYS, SIGMA_EPI, SIGMA_A = 60, 30.0, 40.0
@@ -70,6 +70,8 @@ def grid(tmp_path, monkeypatch):
                     write(runs / f"{arch}_combined_uq" / f"{site}_H{6 * h}", source, **flat, sigma_a=np.full(len(y), SIGMA_A))
                     write(runs / f"{arch}_swag" / f"multi_{site}_h{h}_M3",
                           dict(source, method="multiswag", protocol=dict(swa_lr=1e-3)), **flat)
+                    swag_step_file(arch, h).write_text(json.dumps(dict(
+                        arch=arch, hours_ahead=h, seed=42, swa_lr=1e-3, at_edge=False, variance_runs={})))
                     for seed in REPORT_SEEDS:            # three members at mu -10, mu, mu + 10
                         write(runs / f"{arch}_mc_dropout" / f"{site}_H{6 * h}_seed{seed}", dict(
                             source, method="mc_dropout", seed=seed, source_runs={seed: names[seed]}, mc_dropout=dict(n_passes=50)),

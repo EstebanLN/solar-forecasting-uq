@@ -24,21 +24,24 @@ import numpy as np
 from solar_uq import plot_style
 from solar_uq.metrics import DAY_GHI
 from solar_uq.plot_style import METHOD, SITE_LABEL, style_axes
-from solar_uq.run_select import HOURS, derived_runs
+from solar_uq.run_select import HOURS, derived_runs, multiswag_run
 from solar_uq.zoo import ARCHS
 
 C_ENS, C_SWAG, C_REF = METHOD["Deep ensemble"], METHOD["MultiSWAG"], METHOD["Reference"]
 LEVELS = np.linspace(0.05, 0.99, 48)
 
 
-def daytime_band(family, site, h):
-    """Daytime samples of the current band of a cell, or None."""
-    runs = derived_runs(family, site, h)
-    if not runs:
+def daytime_band(run):
+    """Daytime samples of the band of a run, or None if there is no run."""
+    if run is None:
         return None
-    z = np.load(runs[-1]["run_dir"] / "test_pred.npz")
+    z = np.load(run["run_dir"] / "test_pred.npz")
     day = z["y"] >= DAY_GHI
     return {k: z[k][day].astype(np.float64) for k in ("y", "mu", "sigma_epi", "sigma_a") if k in z}
+
+
+def ensemble_run(arch, site, h):
+    return next(reversed(derived_runs(f"{arch}_combined_uq", site, h)), None)
 
 
 def coverage_curve(y, mu, sigma):
@@ -61,14 +64,14 @@ def fig_reliability(arch):
     fig, axes = grid()
     for i, site in enumerate(SITE_LABEL):
         for j, h in enumerate(HOURS):
-            ax, b = axes[i, j], daytime_band(f"{arch}_combined_uq", site, h)
+            ax, b = axes[i, j], daytime_band(ensemble_run(arch, site, h))
             ax.plot([0, 1], [0, 1], color=C_REF, lw=0.8, ls=":")
             if b is not None:
                 ax.plot(LEVELS, coverage_curve(b["y"], b["mu"], b["sigma_epi"]), color=C_ENS, lw=1.2, ls="--",
                         label="Ensemble, epistemic only")
                 ax.plot(LEVELS, coverage_curve(b["y"], b["mu"], np.hypot(b["sigma_epi"], b["sigma_a"])), color=C_ENS, lw=1.4,
                         label="Ensemble, combined")
-                m = daytime_band(f"{arch}_swag", site, h)
+                m = daytime_band(multiswag_run(arch, site, h))
                 if m is not None:
                     ax.plot(LEVELS, coverage_curve(m["y"], m["mu"], np.hypot(m["sigma_epi"], b["sigma_a"])), color=C_SWAG,
                             lw=1.4, label="MultiSWAG, combined")
@@ -89,7 +92,7 @@ def fig_sigma_error(arch):
     fig, axes = grid()
     for i, site in enumerate(SITE_LABEL):
         for j, h in enumerate(HOURS):
-            ax, b = axes[i, j], daytime_band(f"{arch}_combined_uq", site, h)
+            ax, b = axes[i, j], daytime_band(ensemble_run(arch, site, h))
             ax.plot([0, 500], [0, 500], color=C_REF, lw=0.8, ls=":")
             if b is not None:
                 err, sigma = b["y"] - b["mu"], np.hypot(b["sigma_epi"], b["sigma_a"])

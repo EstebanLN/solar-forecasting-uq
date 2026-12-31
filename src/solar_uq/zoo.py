@@ -23,8 +23,9 @@ from solar_uq.ground import ground_record
 from solar_uq.input_std import InputStd
 from solar_uq.loaders import FEATURES, FusionGraphSeqDataset, FusionPatchSeqDataset, SurfaceSeqDataset, compute_tab_stats
 from solar_uq.metrics import DAY_GHI, eval_persistence
-from solar_uq.run_select import canonical_run
+from solar_uq.run_select import canonical_run, variance_run
 from solar_uq.train import collect_predictions
+from solar_uq.variance_net import make_variance_model
 
 ARCHS = {                     # name of the family under runs/ -> label in tables and figures
     "surface_only":     "Surface-only LSTM",
@@ -198,6 +199,17 @@ def load_canonical(arch: str, cell: dict, D: dict, patch: int = 16, k_neighbors:
         raise SystemExit(f"{arch}/{cell['run_dir'].name}: the reloaded model does not repeat its saved test forecasts "
                          f"(largest gap {gap:.2f} W/m2, same targets: {same_y})")
     return model
+
+
+def load_variance(arch: str, cell: dict, D: dict, patch: int = 16, k_neighbors: int = 8, device: str = "cpu") -> tuple[torch.nn.Module, dict]:
+    """The variance network fitted on the canonical model of a cell, in evaluation mode, and its run."""
+    run = variance_run(arch, cell["site"], cell["hours"], cell["seed"])
+    if run is None:
+        raise SystemExit(f"NO_VARIANCE {arch} {cell['site']} h{cell['hours']} s{cell['seed']}: no variance network "
+                         f"fitted on {cell['run_dir'].name}; train it with scripts/uq/variance_net.py")
+    net = make_variance_model(build_model(arch, cell["best_params"], patch, D["L"], D["d_tab"], k_neighbors))
+    load_state(net, run["run_dir"] / "best_variance_model.pt")
+    return net.to(device).eval(), run
 
 
 @torch.no_grad()

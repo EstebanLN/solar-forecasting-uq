@@ -15,7 +15,7 @@ Errors, which stop the results table:
 
 Warnings, which selection already resolves or that need a look:
   DUPLICATE   several tuned runs for a cell; the one with the lowest validation RMSE_day is used
-  STALE       a derived run built on a model that is no longer the canonical one; it is ignored
+  STALE       a derived run built on a model that is no longer the canonical one, or a SWAG step or mixture out of date; it is ignored
   CODE        runs of one family made with different commits, or with code that was not committed
   UNFINISHED  a run directory without summary.json: still running, or interrupted
   EDGE        a SWAG step chosen at the edge of its search
@@ -35,7 +35,7 @@ import numpy as np
 from solar_uq import paths
 from solar_uq.known_defects import known_defect
 from solar_uq.run_select import (
-    REPORT_SEEDS, canonical_runs, is_current, model_forecasts, reference_forecasts, tuned_runs,
+    REPORT_SEEDS, canonical_runs, is_current, model_forecasts, reference_forecasts, swag_step, tuned_runs,
 )
 from solar_uq.zoo import ARCHS
 
@@ -92,6 +92,8 @@ def audit() -> list[tuple[str, str]]:
             torch[code["torch"]] += 1
         if "source_runs" in s and not is_current(s):
             found.append(("STALE", name))
+        elif s.get("method") == "multiswag" and s["protocol"]["swa_lr"] != swag_step(s["arch"], s["hours_ahead"]):
+            found.append(("STALE", name))
         for i, left in enumerate(s.get("diagnostics", {}).get("chain_left_solution", [])):
             if left:
                 found.append(("SGLD_LEFT", f"{name}: chain {i}"))
@@ -108,7 +110,10 @@ def audit() -> list[tuple[str, str]]:
         if len(seen) > 1 or any("+" in c for c in seen):
             found.append(("CODE", f"{family}: {', '.join(sorted(seen))}"))
     for f in sorted(paths.RUNS.glob("*_swag/selected_lr_h*.json")):
-        if json.loads(f.read_text())["at_edge"]:
+        s = json.loads(f.read_text())
+        if swag_step(s["arch"], s["hours_ahead"]) is None:
+            found.append(("STALE", paths.rel(f)))
+        if s["at_edge"]:
             found.append(("EDGE", paths.rel(f)))
     for d in sorted(paths.RUNS.glob("[!_]*/*_seed*")):
         if d.is_dir() and not d.name.startswith("_") and not (d / "summary.json").is_file():

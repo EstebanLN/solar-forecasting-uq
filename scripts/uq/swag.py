@@ -14,8 +14,9 @@ of the SWAG posteriors of the reported seeds.
     # 3) the mixture
     python scripts/uq/swag.py --arch mlp --site uniandes --hours_ahead 6 --multi
 
-The step is chosen per architecture and horizon as the one with the lowest daytime validation CRPS,
-averaged over the two sites; the test split takes no part. scripts/run_grid.py runs the three steps.
+The step is chosen per architecture and horizon as the one whose band, combined with the aleatoric sigma_a of
+the variance networks of seed 42, has the lowest daytime validation CRPS averaged over the two sites; the test
+split takes no part. It needs those networks (scripts/uq/variance_net.py). scripts/run_grid.py runs the three steps.
 
 Output: runs/<arch>_swag/<site>_H<H>_L<L>_P<patch>_seed<seed>_lr<step>_<timestamp>/, one per run, with
 val_pred.npz and test_pred.npz (y, mu, sigma_epi per sample); selected_lr_h<h>.json; and
@@ -38,9 +39,10 @@ from solar_uq.data import make_loader
 from solar_uq.intervals import band_crps, coverage
 from solar_uq.metrics import metrics_from_arrays, skill_score
 from solar_uq.provenance import provenance, save_json
-from solar_uq.run_select import REPORT_SEEDS, SITES, swag_runs, swag_step_file
+from solar_uq.run_select import REPORT_SEEDS, SITES, swag_runs, swag_step, swag_step_file
 from solar_uq.swag import LRS, SEARCH_SEED, SWAG, bn_update
 from solar_uq.train import collect_predictions, eval_model, seed_everything
+from solar_uq.variance_net import aleatoric_variance, gamma_params
 
 
 def parse_args():
@@ -73,27 +75,56 @@ def band_metrics(y, mu, sigma, base_rmse_day, thr):
     return out
 
 
-def selected_lr(arch, hours):
-    f = swag_step_file(arch, hours)
-    if not f.is_file():
+def chosen_step(arch, hours):
+    lr = swag_step(arch, hours)
+    if lr is None:
         raise SystemExit(f"NO_STEP {arch} h{hours}: run the step search and then --select")
-    return json.loads(f.read_text())["swa_lr"]
+    return lr
+
+
+@torch.no_grad()
+def validation_sigma_a(args, site):
+    """y and sigma_a (W/m^2) of the validation samples, from the variance network of the search seed, and its run."""
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    cell = zoo.canonical_run(args.arch, site, args.hours_ahead, SEARCH_SEED)
+    D = zoo.build_data(args.arch, site, args.hours_ahead, SEARCH_SEED, args.patch, args.k_neighbors, args.day_threshold)
+    net, run = zoo.load_variance(args.arch, cell, D, args.patch, args.k_neighbors, dev)
+    loader = make_loader(D["val"], cell["best_params"]["batch_size"], shuffle=False,
+                         num_workers=zoo.loader_workers(args.arch, training=False), seed=SEARCH_SEED, device=dev)
+    raw, y = zip(*((net(*(x.to(dev) for x in xs)).cpu(), y) for *xs, y in loader))
+    variance = aleatoric_variance(*gamma_params(torch.cat(raw)))
+    return (D["normalizer"].denormalize(torch.cat(y).numpy()), float(D["normalizer"].std) * torch.sqrt(variance).numpy(),
+            run["run_dir"].name)
 
 
 def select(args):
-    """The step with the lowest daytime validation CRPS, averaged over the two sites."""
-    crps = {}
+    """The step whose band, with sigma_a added, has the lowest daytime validation CRPS averaged over the two sites.
+
+    The band is scored as it is reported. On its own, the epistemic band would score best at the step wide
+    enough to imitate the noise as well, which sigma_a would then count a second time.
+    """
+    aleatoric = {site: validation_sigma_a(args, site) for site in SITES}
+    crps, alone = {}, {}
     for lr in LRS:
         found = {site: swag_runs(args.arch, site, args.hours_ahead, SEARCH_SEED, lr) for site in SITES}
         missing = [site for site, runs in found.items() if not runs]
         if missing:
             raise SystemExit(f"step search incomplete: {args.arch} h{args.hours_ahead} lr {lr:g} at {missing}")
-        crps[lr] = {site: runs[-1]["final_val"]["crps_day"] for site, runs in found.items()}
+        crps[lr] = {}
+        for site, runs in found.items():
+            band = np.load(runs[-1]["run_dir"] / "val_pred.npz")
+            y, sigma_a, _ = aleatoric[site]
+            if len(y) != len(band["y"]) or not np.allclose(y, band["y"], atol=0.01):
+                raise SystemExit(f"{runs[-1]['run_dir'].name} was scored on other validation samples than its variance network")
+            day = band["y"] >= args.day_threshold
+            crps[lr][site] = float(band_crps(band["y"][day], band["mu"][day], np.hypot(band["sigma_epi"], sigma_a)[day]).mean())
+        alone[lr] = {site: runs[-1]["final_val"]["crps_day"] for site, runs in found.items()}
     best = min(crps, key=lambda lr: np.mean(list(crps[lr].values())))
     out = swag_step_file(args.arch, args.hours_ahead)
     save_json(out, dict(
         provenance=provenance(), arch=args.arch, hours_ahead=args.hours_ahead, seed=SEARCH_SEED, swa_lr=best,
-        at_edge=best in (LRS[0], LRS[-1]), val_crps_day={f"{lr:g}": c for lr, c in crps.items()}))
+        at_edge=best in (LRS[0], LRS[-1]), variance_runs={site: name for site, (_, _, name) in aleatoric.items()},
+        val_crps_day={f"{lr:g}": c for lr, c in crps.items()}, val_crps_day_epistemic={f"{lr:g}": c for lr, c in alone.items()}))
     print(f"{args.arch} h{args.hours_ahead}: step {best:g}, validation CRPS "
           f"{np.mean(list(crps[best].values())):.2f} W/m2 -> {paths.rel(out)}")
 
@@ -113,7 +144,7 @@ def _mix(members, split, base, thr):
 
 
 def run_multi(args):
-    lr = selected_lr(args.arch, args.hours_ahead)
+    lr = chosen_step(args.arch, args.hours_ahead)
     runs = {seed: swag_runs(args.arch, args.site, args.hours_ahead, seed, lr) for seed in REPORT_SEEDS}
     missing = [seed for seed, found in runs.items() if not found]
     if missing:   # a mixture of fewer members is another estimator, not the reported one
@@ -146,7 +177,7 @@ def main():
     if args.multi:
         return run_multi(args)
     if args.swa_lr is None:
-        args.swa_lr = selected_lr(args.arch, args.hours_ahead)
+        args.swa_lr = chosen_step(args.arch, args.hours_ahead)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     seed_everything(args.seed)
     cell = zoo.canonical_run(args.arch, args.site, args.hours_ahead, args.seed)
