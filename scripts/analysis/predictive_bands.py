@@ -153,7 +153,7 @@ def main() -> None:
         provenance=provenance(), bands=json.loads(table.to_json(orient="records")), block_days=BLOCK,
         resamples=RESAMPLES, tests=tests))
     paths.RESULTS.mkdir(exist_ok=True)
-    table.to_csv(paths.RESULTS / "bands.csv", index=False, float_format="%.4f")
+    table.to_csv(paths.RESULTS / "bands.csv", index=False, float_format="%.6f")
     show = ["arch", "site", "hours_ahead", "band", "rmse_day", "sigma_epi_day_mean", "sigma_a_day_mean",
             "coverage_day_epistemic_90", "coverage_day_combined_90", "crps_day_combined", "crps_skill_vs_dressed_cliper"]
     print(table.reindex(columns=show).to_string(index=False, float_format="%.3f"))

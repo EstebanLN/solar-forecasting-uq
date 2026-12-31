@@ -70,7 +70,7 @@ def main() -> None:
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     table = pd.DataFrame([row for site in SITES for row in site_rows(site)])
     paths.RESULTS.mkdir(exist_ok=True)
-    table.to_csv(paths.RESULTS / "reference_sensitivity.csv", index=False, float_format="%.4f")
+    table.to_csv(paths.RESULTS / "reference_sensitivity.csv", index=False, float_format="%.6f")
     print(table.pivot(index="case", columns=["site", "hours_ahead"], values=["n_day", "rmse_day_persistence", "rmse_day_cliper"])
           .stack(0, future_stack=True).round(1).to_string())
 

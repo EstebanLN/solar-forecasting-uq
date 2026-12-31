@@ -118,8 +118,8 @@ def main() -> None:
         n_seeds=("seed", "count"), n_day=("n_day", "first"),
         **{f"{s}_{f}": (s, f) for s in scores for f in ("mean", "std")}).reset_index()
     paths.RESULTS.mkdir(exist_ok=True)
-    runs.to_csv(paths.RESULTS / "master.csv", index=False, float_format="%.4f")
-    table.to_csv(paths.RESULTS / "summary.csv", index=False, float_format="%.4f")
+    runs.to_csv(paths.RESULTS / "master.csv", index=False, float_format="%.6f")
+    table.to_csv(paths.RESULTS / "summary.csv", index=False, float_format="%.6f")
     text = markdown(table)
     (paths.RESULTS / "summary.md").write_text(text, encoding="utf-8")
     print(text)

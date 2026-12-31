@@ -79,7 +79,7 @@ def main() -> None:
         table = pd.concat([before[~before["model"].isin(table["model"])], table])
     paths.RESULTS.mkdir(exist_ok=True)
     table["seed"] = table["seed"].astype("Int64")
-    table.to_csv(out, index=False, float_format="%.4f")
+    table.to_csv(out, index=False, float_format="%.6f")
     columns = ["n_day", "n_day_added", "rmse_day", "rmse_day_added", "rmse_day_whole", "change_pct"]
     print(table.groupby(["model", "site", "hours_ahead"], sort=False)[columns].mean().round(1).to_string())
 
