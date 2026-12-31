@@ -177,6 +177,24 @@ def test_predictive_bands(grid):
     assert {k: len(v) for k, v in tests.items()} == dict.fromkeys(tests, 6) and "sgld_lora_r8_s1_vs_deep_ensemble" not in tests
 
 
+def test_pruning_compares_each_seed_with_its_own_dense_round(grid, monkeypatch):
+    monkeypatch.setattr(paths, "FIGURES", paths.RESULTS / "figures")
+    size = {1: 100.0, 7: 200.0, 42: 400.0}
+    for site, h, last in (("elpaso", 1, 10), ("uniandes", 6, 9)):                         # the second stops a round early
+        for seed in REPORT_SEEDS:
+            tuned = f"{site}_H{6 * h}_L24_P16_seed{seed}_20270101_00000{seed % 10}"
+            write(paths.RUNS / "mlp_lottery" / f"{site}_h{h}_s{seed}", dict(
+                method="lottery_ticket", arch="mlp", site=site, hours_ahead=h, seed=seed, source_runs={seed: tuned}, rounds_planned=10,
+                rounds=[dict(round=r, remaining_frac=0.8 ** r, remaining_weights=int(1000 * 0.8 ** r), test_skill_day=0.5, collapsed=False,
+                             test_rmse_day=size[seed] * (1 + 0.01 * r * (seed == 1)), attempts=[{}]) for r in range(last + 1)]))
+    load("analysis/pruning.py").main()
+    table = pd.read_csv(paths.RESULTS / "pruning.csv").set_index(["arch", "site", "hours_ahead", "round"])
+    assert len(table) == 11 and ("mlp", "uniandes", 6, 9) not in table.index
+    row = table.loc["mlp", "elpaso", 1, 10]
+    assert row["change_pct"] == pytest.approx(10 / 3) and (row["change_pct_min"], row["change_pct_max"]) == pytest.approx((0, 10))
+    assert (paths.FIGURES / "fig_pruning.pdf").is_file()
+
+
 def test_sgld_band_pools_the_chains(tmp_path):
     mc = load("uq/sgld_multichain.py")
     y, mu = np.linspace(20, 900, 50, dtype=np.float32), np.linspace(30, 880, 50, dtype=np.float32)

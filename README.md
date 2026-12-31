@@ -147,6 +147,7 @@ python scripts/analysis/paper_figures.py
 python scripts/analysis/satellite_figures.py
 python scripts/analysis/cloud_reach.py           # how far from the station the images hold information
 python scripts/analysis/erratic_days.py          # what the rule for erratic days changes in the test scores
+python scripts/analysis/pruning.py               # test error against the share of weights kept
 python scripts/analysis/uq_figures.py --arch resnet
 ```
 
