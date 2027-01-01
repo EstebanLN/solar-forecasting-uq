@@ -38,10 +38,15 @@ def reference_extra(site: str, hours: int, extra: pd.DataFrame) -> dict[str, np.
 
 
 def network_extra(arch: str, site: str, hours: int, seeds, extra: pd.DataFrame) -> dict[int, np.ndarray]:
-    D = zoo.build_data(arch, site, hours, seed=0, extra=extra)
-    loader = make_loader(D["extra"], 64, shuffle=False, num_workers=0, seed=0, device="cpu")
-    return {s: collect_predictions(zoo.load_canonical(arch, zoo.canonical_run(arch, site, hours, s), D), loader, D["normalizer"])[1]
-            for s in seeds}
+    """Forecasts of the tuned networks on the samples left out, by seed, on the device that made the reported ones:
+    a GPU rounds convolutions and LSTMs more than a CPU."""
+    D, out = zoo.build_data(arch, site, hours, seed=0, extra=extra), {}
+    for s in seeds:
+        run = zoo.canonical_run(arch, site, hours, s)
+        device = run["summary"]["device"]
+        loader = make_loader(D["extra"], 64, shuffle=False, num_workers=0, seed=0, device=device)
+        out[s] = collect_predictions(zoo.load_canonical(arch, run, D, device=device), loader, D["normalizer"], device)[1]
+    return out
 
 
 def cell_rows(site: str, hours: int, archs: list[str]) -> list[dict]:
