@@ -177,6 +177,20 @@ def test_predictive_bands(grid):
     assert {k: len(v) for k, v in tests.items()} == dict.fromkeys(tests, 6) and "sgld_lora_r8_s1_vs_deep_ensemble" not in tests
 
 
+def test_uq_figures_keep_the_networks_with_six_bands(grid, monkeypatch):
+    monkeypatch.setattr(paths, "FIGURES", paths.RESULTS / "figures")
+    figures = load("analysis/uq_figures.py")
+    bands = figures.all_bands()
+    assert list(bands) == ["fusion_resnet"]
+    b = bands["fusion_resnet"]["elpaso", 1]
+    np.testing.assert_allclose(figures.coverage_curve(b["y"], b["mu"], np.hypot(b["sigma_epi"], b["sigma_a"])), figures.LEVELS, atol=0.03)
+    b["sigma_a"] = np.linspace(1, 100, len(b["y"]))                                       # errors now as wide as sigma_tot
+    b["mu"] = b["y"] + np.hypot(b["sigma_epi"], b["sigma_a"])
+    np.testing.assert_allclose(*figures.error_by_width(b), rtol=0.01)
+    figures.main()
+    assert {f.name for f in paths.FIGURES.glob("*.pdf")} == {"fig_uq_reliability.pdf", "fig_uq_sigma_error.pdf"}
+
+
 def test_pruning_compares_each_seed_with_its_own_dense_round(grid, monkeypatch):
     monkeypatch.setattr(paths, "FIGURES", paths.RESULTS / "figures")
     size = {1: 100.0, 7: 200.0, 42: 400.0}
