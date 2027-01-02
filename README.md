@@ -100,8 +100,8 @@ python scripts/data/build_neighbor_pool.py             # only for ConvGraph
 python scripts/baselines/reference.py
 python scripts/baselines/reference_sensitivity.py      # what a bias of the clear-sky model would change
 python scripts/baselines/reference_by_month.py         # are the test months like the rest of the record?
-python scripts/baselines/sarima_order_search.py        # the order of each site, by validation RMSE
-python scripts/baselines/sarima.py --site elpaso       # and --site uniandes
+python scripts/baselines/sarima_order_search.py        # six candidate orders, by AIC on the training split
+python scripts/baselines/sarima.py --site elpaso       # picks one by validation RMSE_day and forecasts the test; also --site uniandes
 ```
 
 **3. Networks and uncertainty.** `run_grid.py` reads from `runs/` what is done and launches the rest, so a
