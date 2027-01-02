@@ -167,6 +167,7 @@ secrets/
 docs/
 
 RUNS_PLAN.md
+plan/
 
 # Personal operations (sync between my machines, monitoring)
 ops/
