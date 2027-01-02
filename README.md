@@ -143,6 +143,7 @@ python scripts/analysis/audit_runs.py            # consistency of the runs; the 
 python scripts/analysis/results_table.py         # results/summary.{md,csv}, results/master.csv, results/clock.csv
 python scripts/analysis/paired_comparison.py     # paired block bootstrap
 python scripts/analysis/predictive_bands.py      # scores of every predictive band
+python scripts/analysis/ensemble_size.py         # would more members make a better epistemic term? (uq/ensemble_members.py)
 python scripts/analysis/paper_figures.py
 python scripts/analysis/satellite_figures.py
 python scripts/analysis/cloud_reach.py           # how far from the station the images hold information

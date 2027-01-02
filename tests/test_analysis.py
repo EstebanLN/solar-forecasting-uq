@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from solar_uq import paths
+from solar_uq.paired import epistemic_value
 from solar_uq.provenance import provenance
 from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES, swag_step_file
 
@@ -177,13 +178,18 @@ def test_epistemic_value():
     rng, n = np.random.default_rng(0), 144 * 60
     origins = pd.date_range("2024-01-01", periods=n, freq="10min", tz="UTC")
     sigma_a, sigma_epi, mu = rng.uniform(50, 150, n), rng.uniform(0, 200, n), np.full(n, 2000.0)
-    value = load("analysis/predictive_bands.py").epistemic_value
-    honest = value(mu + np.hypot(sigma_a, sigma_epi) * rng.standard_normal(n), mu, sigma_epi, sigma_a, origins, rng)
+    honest = epistemic_value(mu + np.hypot(sigma_a, sigma_epi) * rng.standard_normal(n), mu, sigma_epi, sigma_a, origins, rng)
     assert honest["rmse_ratio_announced"] > 1.4
     assert honest["rmse_ratio_top_epistemic"] == pytest.approx(honest["rmse_ratio_announced"], rel=0.05)
-    empty = value(mu + sigma_a * rng.standard_normal(n), mu, sigma_epi, sigma_a, origins, rng)
+    empty = epistemic_value(mu + sigma_a * rng.standard_normal(n), mu, sigma_epi, sigma_a, origins, rng)
     assert empty["rmse_ratio_lower"] < 1 < empty["rmse_ratio_upper"] < 1.2
     assert empty["coverage_day_aleatoric_90"] == pytest.approx(0.90, abs=0.015)
+
+
+def test_ensemble_size_keeps_the_best_of_each_three_draws():
+    script = load("analysis/ensemble_size.py")
+    runs = {(s, d): dict(val_rmse_day=100 + (d * 7) % 5) for s in REPORT_SEEDS for d in script.NEW_DRAWS}
+    assert script.chosen(runs)[:3] == [(1, 5), (1, 8), (1, 10)] and len(script.chosen(runs)) == 9
 
 
 def test_predictive_bands(grid):

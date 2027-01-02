@@ -44,7 +44,7 @@ import pandas as pd
 from solar_uq import paths
 from solar_uq.intervals import Z, band_crps, band_scores, interval, interval_score
 from solar_uq.metrics import DAY_GHI
-from solar_uq.paired import BLOCK, RESAMPLES, daily_sums, holm, interval_and_p, resampled_means
+from solar_uq.paired import BLOCK, RESAMPLES, daily_sums, epistemic_value, holm, interval_and_p, resampled_means
 from solar_uq.provenance import provenance, save_json
 from solar_uq.run_select import HOURS, REPORT_SEEDS, SITES, derived_runs, multiswag_run, reference_forecasts
 from solar_uq.zoo import ARCHS, FUSIONS
@@ -92,24 +92,6 @@ def compare(a: np.ndarray, b: np.ndarray, origins: pd.DatetimeIndex, rng) -> dic
     sums, n = daily_sums(np.column_stack([a, b]), origins)
     draws = resampled_means(sums, n, rng)
     return dict(n_days=len(n), **interval_and_p(float(1 - a.mean() / b.mean()), 1 - draws[:, 0] / draws[:, 1]))
-
-
-def epistemic_value(y, mu, sigma_epi, sigma_a, origins: pd.DatetimeIndex, rng) -> dict:
-    """Does a large sigma_epi mark the forecasts that fail more than their sigma_a says? Daytime samples only."""
-    tenth = pd.Series(sigma_a).rank(method="first", pct=True).mul(10).apply(np.ceil)
-    top = (pd.Series(sigma_epi).groupby(tenth).rank(method="first", pct=True) > 0.8).to_numpy()
-
-    def ratio(square):
-        return np.sqrt(square[top].mean() / square[~top].mean())
-
-    squared_error = (y - mu) ** 2
-    sums, n = daily_sums(np.column_stack([squared_error * top, top, squared_error * ~top, ~top]).astype(float), origins)
-    draws = resampled_means(sums, n, rng)
-    lower, upper = np.quantile(np.sqrt(draws[:, 0] / draws[:, 1] / (draws[:, 2] / draws[:, 3])), [0.025, 0.975])
-    return dict(crps_day_aleatoric=float(band_crps(y, mu, sigma_a).mean()),
-                coverage_day_aleatoric_90=float((np.abs(y - mu) <= Z["90"] * sigma_a).mean()),
-                rmse_ratio_top_epistemic=float(ratio(squared_error)), rmse_ratio_lower=float(lower), rmse_ratio_upper=float(upper),
-                rmse_ratio_announced=float(ratio(sigma_epi ** 2 + sigma_a ** 2)))
 
 
 def paired_tests(crps: dict, days: dict) -> dict[str, list[dict]]:
