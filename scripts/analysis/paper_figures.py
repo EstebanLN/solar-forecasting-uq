@@ -1,17 +1,15 @@
 #!/usr/bin/env python
 """Figures of the forecasting article, from the saved forecasts and the station records.
 
-  fig1_skill_day        daytime skill of every network by site and horizon, with CLIPER as a line
-  fig2_rmse_day         the same for RMSE_day, with persistence and CLIPER as lines
-  fig3_timeseries       forecast, persistence and observation over the first complete week of the test split
+  fig1_rmse_day         RMSE_day of every network by site and horizon, seed by seed, with CLIPER as a line
+  fig3_timeseries       forecast, CLIPER and observation over the first complete week of the test split
   fig4_diurnal_profile  mean and standard deviation of GHI by local hour, both sites
   fig5_acf_csi          autocorrelation of the clear-sky index up to 6 h
   fig6_delta_hist       distribution of the 1-hour daytime changes of GHI
 
     python scripts/analysis/paper_figures.py [--only fig4 fig5]
 
-Figures 1 and 2 read results/summary.csv (results_table.py) and 3 the forecasts under runs/; 4 to 6 the ground
-records. GHI that was not measured is left out. The satellite images have their own script, satellite_figures.py.
+Figure 1 reads results/master.csv (results_table.py) and 3 the forecasts under runs/; 4 to 6 the ground records. GHI that was not measured is left out. The satellite images have their own script, satellite_figures.py.
 Output: results/figures/<name>.pdf and .png.
 """
 from __future__ import annotations
@@ -33,47 +31,37 @@ from solar_uq.plot_style import MODEL, SITE, SITE_LABEL, style_axes
 from solar_uq.run_select import HOURS, model_forecasts, reference_forecasts
 from solar_uq.zoo import ARCHS
 
-BARS = [a for a in ARCHS if a != "graphsage_fixed"]     # the ablation has its own table
+SHOWN = [a for a in ARCHS if a != "graphsage_fixed"]     # the ablation has its own table
 
 
-def bars(value: str, label: str, lines: dict[str, str]):
-    table = pd.read_csv(paths.RESULTS / "summary.csv").query("sample == 'all'").set_index(["site", "model", "hours_ahead"]).sort_index()
-    fig, axes = plt.subplots(1, 2, figsize=(plot_style.FULL_WIDTH_IN, 3.0), sharey=True)
-    archs = [a for a in BARS if a in table.index.get_level_values("model")]
-    width = 0.8 / len(archs)
+def fig1_rmse_day(_):
+    table = pd.read_csv(paths.RESULTS / "master.csv").query("sample == 'all'").set_index(["site", "hours_ahead", "model"])["rmse_day"].sort_index()
+    archs = [a for a in SHOWN if a in table.index.get_level_values("model")]
+    fig, axes = plt.subplots(1, 2, figsize=(plot_style.FULL_WIDTH_IN, 3.2), sharey=True)
     for ax, site in zip(axes, SITE_LABEL):
-        for i, arch in enumerate(archs):
-            part = table.loc[site, arch].reindex(HOURS)
-            ax.bar(np.arange(3) + (i - (len(archs) - 1) / 2) * width, part[f"{value}_mean"], width * 0.92, yerr=part[f"{value}_std"],
-                   color=MODEL[ARCHS[arch]], edgecolor=plot_style.INK, lw=0.3, error_kw=dict(lw=0.8, capsize=1.5), label=ARCHS[arch])
-        for name, style in lines.items():
-            for j, h in enumerate(HOURS):
-                v = table.loc[(site, name, h), f"{value}_mean"]
-                ax.plot([j - 0.45, j + 0.45], [v, v], color="white", lw=2.5)        # so that it is seen on the dark bars
-                ax.plot([j - 0.45, j + 0.45], [v, v], color=plot_style.INK, lw=1, ls=style,
-                        label={"cliper": "CLIPER", "persistence": "Persistence"}[name] if j == 0 else None)
+        for j, hours in enumerate(HOURS):
+            cliper = table.loc[site, hours, "cliper"].item()
+            ax.plot([j - 0.45, j + 0.45], [cliper, cliper], color=plot_style.INK, lw=1, ls="--", label="CLIPER" if j == 0 else None)
+            for i, arch in enumerate(archs):
+                seeds, x = table.loc[site, hours, arch], j + 0.8 * ((i + 0.5) / len(archs) - 0.5)
+                color = MODEL[ARCHS[arch]]
+                ax.plot([x, x], [seeds.min(), seeds.max()], color=color, lw=1)
+                ax.plot([x] * len(seeds), seeds, "_", color=color, ms=5, mew=1)
+                ax.plot(x, seeds.mean(), "o", color=color, mec=plot_style.INK, mew=0.5, ms=5, ls="none", label=ARCHS[arch] if j == 0 else None)
         ax.set_title(SITE_LABEL[site])
         ax.set_xticks(range(3), [f"{h} h" for h in HOURS])
         ax.set_xlabel("Forecast horizon")
         style_axes(ax)
         ax.grid(axis="x", visible=False)
-    axes[0].set_ylabel(label)
+    axes[0].set_ylabel(r"RMSE$_\mathrm{day}$ (W/m$^2$)")
     fig.legend(*axes[0].get_legend_handles_labels(), loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.5, -0.02))
     return fig
-
-
-def fig1_skill_day(_):
-    return bars("skill_day", r"Skill$_\mathrm{day}$", {"cliper": "--"})
-
-
-def fig2_rmse_day(_):
-    return bars("rmse_day", r"RMSE$_\mathrm{day}$ (W/m$^2$)", {"cliper": "--", "persistence": ":"})
 
 
 def fig3_timeseries(a):
     """The week is the first one of the test split with at least 95 % of its daytime samples (else the fullest): nobody chose it."""
     ref = reference_forecasts(a.site, a.hours_ahead)
-    data = pd.DataFrame({"y": ref["y"], "persistence": ref["persistence"],
+    data = pd.DataFrame({"y": ref["y"], "cliper": ref["cliper"],
                          "model": model_forecasts(a.arch, a.site, a.hours_ahead)[a.seed]})
     data.index = (data.index + pd.Timedelta(hours=a.hours_ahead)).tz_convert("America/Bogota").tz_localize(None)
     data = data.sort_index()
@@ -86,7 +74,7 @@ def fig3_timeseries(a):
     data = data[end - pd.Timedelta(days=6):end + pd.Timedelta(days=1)].asfreq("10min")
     fig, ax = plt.subplots(figsize=(plot_style.FULL_WIDTH_IN, 2.6))
     ax.plot(data["y"], color=plot_style.INK, lw=1.0, label="Measured GHI")
-    ax.plot(data["persistence"], color=MODEL["Persistence"], lw=0.9, ls="--", label="Persistence")
+    ax.plot(data["cliper"], color=plot_style.GREY, lw=1.0, ls="--", label="CLIPER")
     ax.plot(data["model"], color=MODEL[ARCHS[a.arch]], lw=1.2, label=ARCHS[a.arch])
     ax.set_ylim(0)
     ax.set_ylabel(r"GHI (W/m$^2$)")
@@ -147,7 +135,7 @@ def fig6_delta_hist(_):
     return by_site(draw, r"Change of GHI in one hour (W/m$^2$)", "Density")[0]
 
 
-ALL = (fig1_skill_day, fig2_rmse_day, fig3_timeseries, fig4_diurnal_profile, fig5_acf_csi, fig6_delta_hist)
+ALL = (fig1_rmse_day, fig3_timeseries, fig4_diurnal_profile, fig5_acf_csi, fig6_delta_hist)
 
 
 def main() -> None:

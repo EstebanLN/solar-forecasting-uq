@@ -143,6 +143,20 @@ def test_origins_are_split_by_the_sun():
         assert (masks["night_origin"] == ~masks["day_origin"]).all()
 
 
+def test_clock_scores():
+    """A forecast of 150 W/m2 in the dark and 60 W/m2 too much every noon, with noise that averages to zero elsewhere."""
+    target = pd.date_range("2024-03-01", periods=144 * 20, freq="10min", tz="UTC")
+    noon, hour = (target.hour == 17) & (target.minute == 0), target.hour
+    y = np.where((hour >= 12) & (hour < 22), 500.0, 0.0)
+    sign = np.where(target.dayofyear % 2 == 0, 1.0, -1.0)
+    yhat = np.where(y > 0, y + np.where(noon, 60.0, 30.0 * sign), np.where(hour == 9, 150.0, 0.0))
+    got = load("analysis/results_table.py").clock_scores("elpaso", target, y, yhat)
+    assert 17 * 20 <= got["n_before_sunrise"] <= 19 * 20 and got["before_sunrise_over_100_pct"] == pytest.approx(100 / 3, abs=2)
+    assert got["before_sunrise_mean"] == pytest.approx(1.5 * got["before_sunrise_over_100_pct"])
+    assert got["repeated_error_pct"] == pytest.approx(100 * 60**2 / (60**2 + 59 * 30**2))
+    assert got["rmse_day_without_it"] == pytest.approx(30 * np.sqrt(59 / 60))
+
+
 def test_paired_comparison(grid):
     load("analysis/paired_comparison.py").main()
     out = json.loads((paths.RUNS / "paired_comparison" / "summary.json").read_text())
@@ -156,6 +170,20 @@ def test_paired_comparison(grid):
                                                      ("convgraph", "resnet"): pytest.approx(0)}
     ties = [t for t in out["model_vs_cliper"] if t["model"] == "surface_only"]            # both at 80 W/m2
     assert len(ties) == 6 and all(abs(t["difference"]) < 1e-9 for t in ties)
+
+
+def test_epistemic_value():
+    """The disagreement marks the larger errors when they come from it, and nothing when it is unrelated to them."""
+    rng, n = np.random.default_rng(0), 144 * 60
+    origins = pd.date_range("2024-01-01", periods=n, freq="10min", tz="UTC")
+    sigma_a, sigma_epi, mu = rng.uniform(50, 150, n), rng.uniform(0, 200, n), np.full(n, 2000.0)
+    value = load("analysis/predictive_bands.py").epistemic_value
+    honest = value(mu + np.hypot(sigma_a, sigma_epi) * rng.standard_normal(n), mu, sigma_epi, sigma_a, origins, rng)
+    assert honest["rmse_ratio_announced"] > 1.4
+    assert honest["rmse_ratio_top_epistemic"] == pytest.approx(honest["rmse_ratio_announced"], rel=0.05)
+    empty = value(mu + sigma_a * rng.standard_normal(n), mu, sigma_epi, sigma_a, origins, rng)
+    assert empty["rmse_ratio_lower"] < 1 < empty["rmse_ratio_upper"] < 1.2
+    assert empty["coverage_day_aleatoric_90"] == pytest.approx(0.90, abs=0.015)
 
 
 def test_predictive_bands(grid):

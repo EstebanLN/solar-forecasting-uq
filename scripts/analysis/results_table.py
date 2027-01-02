@@ -16,9 +16,13 @@ The last two answer how much an image-only network loses when it starts from the
 different hours of the day, so their errors are not compared with each other but each with CLIPER, which from a
 night origin is the climatology.
 
+Does a forecast know the hour? CLIPER does, and the image-only networks are not told. results/clock.csv gives what
+each one forecasts for the last three hours before sunrise, where any GHI is an error about the clock, and how much
+of its daytime squared error is a mean error that repeats at the same time of day.
+
 It stops if scripts/analysis/audit_runs.py finds an error (--skip_audit to look at a partial grid).
-Output: results/master.csv (one row per seed), results/summary.csv and results/summary.md (mean and
-standard deviation over the seeds).
+Output: results/master.csv and results/clock.csv (one row per seed), results/summary.csv and results/summary.md
+(mean and standard deviation over the seeds).
 """
 from __future__ import annotations
 
@@ -33,7 +37,7 @@ import pandas as pd
 from solar_uq import paths
 from solar_uq.clearsky import clear_sky_ghi
 from solar_uq.ground import STEP
-from solar_uq.metrics import metrics_from_arrays, skill_score
+from solar_uq.metrics import DAY_GHI, metrics_from_arrays, skill_score
 from solar_uq.run_select import (
     HOURS, REPORT_SEEDS, SITES, canonical_runs, model_forecasts, reference_forecasts, sarima_forecasts,
 )
@@ -51,6 +55,28 @@ def sample_masks(site: str, origins: pd.DatetimeIndex) -> dict[str, np.ndarray]:
     sun_up = (clear_sky_ghi(site, origins + STEP / 2) > 0).to_numpy()
     return {"all": np.ones(len(origins), bool), "on_the_hour": np.asarray(origins.minute == 0),
             "day_origin": sun_up, "night_origin": ~sun_up}
+
+
+def clock_scores(site: str, target: pd.DatetimeIndex, y: np.ndarray, yhat: np.ndarray) -> dict:
+    """What a forecast says before sunrise, and the part of its daytime error that repeats at the same time of day."""
+    light, light_soon = (clear_sky_ghi(site, target + STEP / 2 + pd.Timedelta(hours=h)).to_numpy() > 0 for h in (0, 3))
+    before_sunrise = yhat[~light & light_soon]
+    day = y >= DAY_GHI
+    error = pd.Series(yhat[day] - y[day])
+    repeated = error.groupby((target.hour * 60 + target.minute).to_numpy()[day]).transform("mean")
+    return dict(n_before_sunrise=len(before_sunrise), before_sunrise_mean=before_sunrise.mean(),
+                before_sunrise_over_100_pct=100 * (before_sunrise > 100).mean(),
+                repeated_error_pct=100 * (repeated**2).sum() / (error**2).sum(),
+                rmse_day_without_it=np.sqrt(((error - repeated)**2).mean()))
+
+
+def clock_rows(site: str, hours: int) -> list[dict]:
+    ref = reference_forecasts(site, hours)
+    forecasts = [("cliper", None, ref["cliper"])]
+    forecasts += [(arch, seed, f) for arch in ARCHS for seed, f in model_forecasts(arch, site, hours).items()]
+    return [dict(model=model, site=site, hours_ahead=hours, seed=seed,
+                 **clock_scores(site, ref.index + pd.Timedelta(hours=hours), ref["y"].to_numpy(), f.to_numpy()))
+            for model, seed, f in forecasts]
 
 
 def cell_rows(site: str, hours: int) -> list[dict]:
@@ -120,6 +146,8 @@ def main() -> None:
     paths.RESULTS.mkdir(exist_ok=True)
     runs.to_csv(paths.RESULTS / "master.csv", index=False, float_format="%.6f")
     table.to_csv(paths.RESULTS / "summary.csv", index=False, float_format="%.6f")
+    clock = pd.DataFrame([row for site in SITES for hours in HOURS for row in clock_rows(site, hours)])
+    clock.astype({"seed": "Int64"}).to_csv(paths.RESULTS / "clock.csv", index=False, float_format="%.6f")
     text = markdown(table)
     (paths.RESULTS / "summary.md").write_text(text, encoding="utf-8")
     print(text)

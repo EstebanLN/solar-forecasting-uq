@@ -140,7 +140,7 @@ python scripts/uq/sgld_step_screen.py --arch mlp --site elpaso --hours_ahead 6 -
 
 ```bash
 python scripts/analysis/audit_runs.py            # consistency of the runs; the results table requires it
-python scripts/analysis/results_table.py         # results/summary.{md,csv}, results/master.csv
+python scripts/analysis/results_table.py         # results/summary.{md,csv}, results/master.csv, results/clock.csv
 python scripts/analysis/paired_comparison.py     # paired block bootstrap
 python scripts/analysis/predictive_bands.py      # scores of every predictive band
 python scripts/analysis/paper_figures.py

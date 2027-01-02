@@ -17,6 +17,10 @@ part. The combined band is also scored against the two probabilistic references 
 (scripts/baselines/reference.py) and against the best band of constant width. Like the references, the
 bands of the networks are cut at zero (solar_uq.intervals).
 
+What the epistemic part is worth is measured in two ways. The band is scored with sigma_a alone too. And, among samples
+of about the same sigma_a, the error of the fifth with the largest sigma_epi is compared with that of the rest: the
+ratio of their RMSE, its 95 % interval from the same bootstrap, and the ratio that the widths of the band announce.
+
 Paired block bootstrap over days (solar_uq.paired) of the relative difference in daytime CRPS of the
 combined bands, in families fixed beforehand, with Holm's correction inside each:
 
@@ -90,6 +94,24 @@ def compare(a: np.ndarray, b: np.ndarray, origins: pd.DatetimeIndex, rng) -> dic
     return dict(n_days=len(n), **interval_and_p(float(1 - a.mean() / b.mean()), 1 - draws[:, 0] / draws[:, 1]))
 
 
+def epistemic_value(y, mu, sigma_epi, sigma_a, origins: pd.DatetimeIndex, rng) -> dict:
+    """Does a large sigma_epi mark the forecasts that fail more than their sigma_a says? Daytime samples only."""
+    tenth = pd.Series(sigma_a).rank(method="first", pct=True).mul(10).apply(np.ceil)
+    top = (pd.Series(sigma_epi).groupby(tenth).rank(method="first", pct=True) > 0.8).to_numpy()
+
+    def ratio(square):
+        return np.sqrt(square[top].mean() / square[~top].mean())
+
+    squared_error = (y - mu) ** 2
+    sums, n = daily_sums(np.column_stack([squared_error * top, top, squared_error * ~top, ~top]).astype(float), origins)
+    draws = resampled_means(sums, n, rng)
+    lower, upper = np.quantile(np.sqrt(draws[:, 0] / draws[:, 1] / (draws[:, 2] / draws[:, 3])), [0.025, 0.975])
+    return dict(crps_day_aleatoric=float(band_crps(y, mu, sigma_a).mean()),
+                coverage_day_aleatoric_90=float((np.abs(y - mu) <= Z["90"] * sigma_a).mean()),
+                rmse_ratio_top_epistemic=float(ratio(squared_error)), rmse_ratio_lower=float(lower), rmse_ratio_upper=float(upper),
+                rmse_ratio_announced=float(ratio(sigma_epi ** 2 + sigma_a ** 2)))
+
+
 def paired_tests(crps: dict, days: dict) -> dict[str, list[dict]]:
     """crps[site, hours][network, band] and days[site, hours]: CRPS and origin of each daytime sample."""
     rng, families = np.random.default_rng(20261228), {}
@@ -111,7 +133,7 @@ def paired_tests(crps: dict, days: dict) -> dict[str, list[dict]]:
 
 def main() -> None:
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
-    rows, crps, days = [], {}, {}
+    rows, crps, days, rng = [], {}, {}, np.random.default_rng(20270102)
     for site in SITES:
         for hours in HOURS:
             ref = reference_forecasts(site, hours)
@@ -140,6 +162,7 @@ def main() -> None:
                     sigma = np.hypot(b["sigma_epi"], sigma_a)[day]
                     crps[site, hours][arch, name] = band_crps(y[day], b["mu"][day], sigma)
                     lower, upper = interval(b["mu"][day], Z["90"] * sigma)
+                    s.update(epistemic_value(y[day], b["mu"][day], b["sigma_epi"][day], sigma_a[day], days[site, hours], rng))
                     s["interval_score_90"] = interval_score(y[day], lower, upper, 0.1)
                     s["interval_width_90"] = float((upper - lower).mean())
                     for n in REFERENCES:
