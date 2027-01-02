@@ -4,8 +4,8 @@ They stay on disk as a record, in ``runs/_data_v1/``, which nothing reads; ``aud
 results if one of them shows up among the current runs. When a bug that changed results is fixed, add
 one line here in the same commit.
 
-A run is matched by its family (path under ``runs/``), its site and the UTC date in its
-directory name: every run dated before ``fixed_on`` is affected.
+A run is matched by its family (path under ``runs/``), its site and the UTC date in its directory name,
+or the one its summary was written on if the name has none: every run dated before ``fixed_on`` is affected.
 """
 from __future__ import annotations
 
@@ -38,6 +38,8 @@ DEFECTS = (
            "then, check out df75694"),
     Defect("OLD_SAMPLES", r".*", None, 20261229,
            "the samples came before manifest_v3: some GHI values were not measured"),
+    Defect("MC_DROPOUT_LSTM", r"(?!mlp).*_mc_dropout", None, 20270102,
+           "the dropout between the two layers of an LSTM stayed off, so the passes differed less than they should"),
 )
 
 
@@ -46,8 +48,8 @@ def run_date(run_name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def known_defect(family: str, run_name: str) -> Defect | None:
-    date, site = run_date(run_name), run_name.split("_")[0]
+def known_defect(family: str, run_name: str, written_utc: str = "") -> Defect | None:
+    date, site = run_date(run_name) or int(written_utc[:10].replace("-", "") or 0) or None, run_name.split("_")[0]
     if date is None:
         return None
     for d in DEFECTS:

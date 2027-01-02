@@ -35,7 +35,8 @@ import numpy as np
 from solar_uq import paths
 from solar_uq.known_defects import known_defect
 from solar_uq.run_select import (
-    REPORT_SEEDS, canonical_runs, is_current, model_forecasts, reference_forecasts, swag_step, tuned_runs,
+    REPORT_SEEDS, canonical_runs, is_current, model_forecasts, read_summary, reference_forecasts, swag_step,
+    tuned_runs,
 )
 from solar_uq.zoo import ARCHS
 
@@ -53,7 +54,7 @@ def protocol_of(s: dict) -> dict | None:
     if s.get("method") == "variance_net":
         return {k: v for k, v in s["protocol"].items() if k != "batch_size"}
     if s.get("method") == "lottery_ticket":
-        return {k: s[k] for k in ("prune_frac", "max_attempts", "rounds_planned")}
+        return {k: s[k] for k in ("prune_frac", "max_attempts", "collapse_loss", "rounds_planned")}
     if s.get("method") == "mc_dropout":
         return dict(n_passes=s["mc_dropout"]["n_passes"])
     if s.get("method") == "sgld":
@@ -68,14 +69,16 @@ def audit() -> list[tuple[str, str]]:
                  if not any(part.startswith("_") for part in f.relative_to(paths.RUNS).parts)]
     for f in summaries:
         name, family = paths.rel(f.parent), f.relative_to(paths.RUNS).parts[0]
-        if not paths.REHEARSAL and (d := known_defect(family, f.parent.name)):
-            found.append(("KNOWN", f"{name}: {d.tag}, {d.reason}"))
         try:
             text = f.read_text(encoding="utf-8")
             s = json.loads(text)
-            code, rehearsal = s["provenance"], s["provenance"]["rehearsal"]
+            code, rehearsal, written = s["provenance"], s["provenance"]["rehearsal"], s["provenance"]["written_utc"]
         except (ValueError, KeyError) as e:
             found.append(("UNREADABLE", f"{name}: {type(e).__name__} {e}"))
+            s, written = None, ""
+        if not paths.REHEARSAL and (d := known_defect(family, f.parent.name, written)):
+            found.append(("KNOWN", f"{name}: {d.tag}, {d.reason}"))
+        if s is None:
             continue
         if any((p / "summary.json").is_file() for p in f.parent.parents if p != paths.RUNS and paths.RUNS in p.parents):
             found.append(("NESTED", name))
@@ -137,9 +140,10 @@ def audit() -> list[tuple[str, str]]:
             except SystemExit as e:
                 found.append(("SAMPLES", str(e)))
             y = reference_forecasts(site, hours)["y"].to_numpy()
-            for f in paths.RUNS.glob(f"{arch}_*/[!_]*{site}_[hH]*/test_pred.npz"):
-                s = json.loads((f.parent / "summary.json").read_text()) if (f.parent / "summary.json").is_file() else None
-                if s is None or s["hours_ahead"] != hours or not is_current(s):
+            for f in paths.RUNS.glob(f"{arch}_*/[!_]*/test_pred.npz"):
+                s = read_summary(f.parent / "summary.json") if (f.parent / "summary.json").is_file() else {}
+                # The runs of graphsage_fixed also match "graphsage_*", and they are not derived from anything.
+                if "source_runs" not in s or (s["arch"], s["site"], s["hours_ahead"]) != (arch, site, hours) or not is_current(s):
                     continue
                 band = np.load(f)["y"]
                 if len(band) != len(y) or not np.allclose(band, y, atol=0.01):

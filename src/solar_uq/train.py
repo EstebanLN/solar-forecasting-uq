@@ -127,8 +127,7 @@ def train_one_model(
             opt.zero_grad(set_to_none=True)
 
             with torch.amp.autocast("cuda", enabled=use_amp):
-                yhat = model(*xs)
-                loss = loss_fn(yhat, y)
+                mse = loss = loss_fn(model(*xs), y)
                 if l1_reg > 0.0:
                     l1 = sum(p.abs().sum() for p in model.parameters())
                     loss = loss + l1_reg * l1
@@ -142,7 +141,7 @@ def train_one_model(
             scaler.step(opt)
             scaler.update()
 
-            tr_losses.append(loss.item())
+            tr_losses.append(mse.item())          # without the penalty, which says nothing about the fit
 
         val_metrics  = eval_model(model, val_loader, normalizer, day_threshold, device)
         val_rmse     = float(val_metrics["rmse"])

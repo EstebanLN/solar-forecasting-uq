@@ -113,6 +113,24 @@ def test_the_audit_sees_other_samples_and_old_runs(grid):
     assert {"SAMPLES", "KNOWN"} <= {t for t, _ in load("analysis/audit_runs.py").audit()}
 
 
+@pytest.mark.parametrize("run", ["fusion_resnet_combined_uq/uniandes_H6", "fusion_resnet_mc_dropout/elpaso_H36_seed7",
+                                 "fusion_resnet_swag/multi_elpaso_h3_M3"])
+def test_the_audit_sees_a_band_scored_on_other_samples(grid, run):
+    f = paths.RUNS / run / "test_pred.npz"
+    z = dict(np.load(f))
+    np.savez(f, **dict(z, y=z["y"] + 1))
+    assert ("SAMPLES", run) in {(t, text.split("runs/")[-1]) for t, text in load("analysis/audit_runs.py").audit()}
+
+
+def test_the_audit_dates_a_run_without_a_date_in_its_name(grid):
+    f = paths.RUNS / "fusion_resnet_mc_dropout" / "elpaso_H36_seed7" / "summary.json"
+    s = json.loads(f.read_text())
+    s["provenance"]["written_utc"] = "2026-12-31T13:56:03+00:00"
+    f.write_text(json.dumps(s))
+    found = [text for t, text in load("analysis/audit_runs.py").audit() if t == "KNOWN"]
+    assert len(found) == 1 and "MC_DROPOUT_LSTM" in found[0]
+
+
 def test_the_audit_lists_runs_of_the_old_format(grid):
     for family, name in (("surface_only", "uniandes_H6_L24_P1_seed42_20260820_000000"), ("resnet_lstm", "elpaso_H6_seed1_20261228_235959")):
         (paths.RUNS / family / name).mkdir(parents=True)

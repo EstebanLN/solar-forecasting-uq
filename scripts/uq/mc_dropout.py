@@ -2,11 +2,11 @@
 """MC dropout epistemic uncertainty of a tuned model, for any architecture in solar_uq.zoo.
 
 The canonical tuned model of the cell is put in evaluation mode, so its normalisation layers stay
-deterministic, and only the Dropout modules are switched back on for T stochastic passes over the
-test split. The spread across passes is the epistemic estimate.
+deterministic, and every dropout it was trained with is switched back on for T stochastic passes over
+the test split. The spread across passes is the epistemic estimate.
 
-Dropout sits in the prediction head of every architecture except the FlatMLP, so for those this
-samples the last layers and not the encoder: the band is a lower bound on epistemic uncertainty.
+Outside the FlatMLP dropout sits in the prediction head and, when the LSTM has two layers, between
+them. The spatial encoder has none, so its uncertainty is not sampled.
 
     python scripts/uq/mc_dropout.py --arch resnet --site uniandes --hours_ahead 6 --seed 42
 
@@ -28,9 +28,11 @@ from solar_uq.provenance import provenance, save_json
 
 
 def enable_mc_dropout(model) -> int:
-    """Evaluation mode everywhere except in the Dropout modules. Returns how many there are."""
+    """Evaluation mode everywhere except where the network has dropout. Returns in how many modules."""
     model.eval()
-    drops = [m for m in model.modules() if isinstance(m, torch.nn.modules.dropout._DropoutNd)]
+    # A recurrent module applies its dropout itself, between its layers, and in training mode does nothing else.
+    drops = [m for m in model.modules() if isinstance(m, torch.nn.modules.dropout._DropoutNd)
+             or isinstance(m, torch.nn.RNNBase) and m.dropout > 0]
     for m in drops:
         m.train()
     return len(drops)

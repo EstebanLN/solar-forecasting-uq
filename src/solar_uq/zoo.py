@@ -194,7 +194,9 @@ def load_canonical(arch: str, cell: dict, D: dict, patch: int = 16, k_neighbors:
     rows = row[here[pick]].to_numpy()
     *xs, y = default_collate([D["test"][int(i)] for i in pick])
     same_y = np.allclose(D["normalizer"].denormalize(y.numpy()), saved["y"][rows], atol=0.01)
-    gap = np.abs(D["normalizer"].denormalize(model(*(x.to(device) for x in xs)).cpu().numpy()) - saved["yhat"][rows]).max()
+    # In small batches: a job must not need more memory for this check than for its work.
+    yhat = torch.cat([model(*(x.to(device) for x in part)).cpu() for part in zip(*(x.split(64) for x in xs))])
+    gap = np.abs(D["normalizer"].denormalize(yhat.numpy()) - saved["yhat"][rows]).max()
     if not same_y or gap > RELOAD_TOLERANCE:
         raise SystemExit(f"{arch}/{cell['run_dir'].name}: the reloaded model does not repeat its saved test forecasts "
                          f"(largest gap {gap:.2f} W/m2, same targets: {same_y})")
